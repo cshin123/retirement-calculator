@@ -10,6 +10,7 @@ import {
   risenBy,
   SHORT_ARRIVAL,
 } from '../src/island/arrival.js';
+import { BIRDS, flyBird, wingPose } from '../src/island/flock.js';
 import { createScreenKeeper } from '../src/island/awake.js';
 import { cardFor } from '../src/island/cards.js';
 import { hasEntered } from '../src/island/entrance.js';
@@ -425,6 +426,50 @@ describe('tunes', () => {
         assert.ok(pitch(note) > 20, `${name}: ${note}`);
         assert.ok(beat >= 0 && beat + length <= 4, `${name}: ${note} at ${beat}`);
       }
+    }
+  });
+});
+
+describe('the birds', () => {
+  const places = { lighthouse: { x: 94, y: 6, z: 0 }, boat: { x: -30, y: 0, z: 62 } };
+  const everySecond = Array.from({ length: 240 }, (_, i) => i);
+
+  it('face the way they are going, without sliding sideways', () => {
+    for (const bird of BIRDS)
+      for (const time of everySecond) {
+        const now = flyBird(bird, time, places),
+          next = flyBird(bird, time + 0.05, places);
+        const x = next.x - now.x,
+          z = next.z - now.z;
+        const along = (Math.sin(now.heading) * x + Math.cos(now.heading) * z) / Math.hypot(x, z);
+        assert.ok(along > 0.99, `${along} at ${time} s`);
+      }
+  });
+
+  it('lean into their turns', () => {
+    for (const bird of BIRDS) {
+      const now = flyBird(bird, 5, places),
+        next = flyBird(bird, 5.1, places);
+      const turn = Math.sin(next.heading - now.heading);
+      assert.ok(turn * now.lean < 0);
+    }
+  });
+
+  it('fold their wings on the way up and open them on the way down', () => {
+    const rising = wingPose(-Math.PI / 2, 1),
+      falling = wingPose(Math.PI / 2, 1);
+    assert.ok(rising.wrist < -0.5);
+    assert.ok(falling.wrist > 0);
+    assert.deepEqual(wingPose(1, 0), wingPose(2, 0)); // gliding is still
+  });
+
+  it('never fly into each other', () => {
+    for (const time of everySecond) {
+      const spots = BIRDS.map((bird) => flyBird(bird, time, places));
+      spots.forEach((a, i) => {
+        for (const b of spots.slice(i + 1))
+          assert.ok(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) > 1.5, `at ${time} s`);
+      });
     }
   });
 });

@@ -7,6 +7,7 @@ import {
   risenBy,
   SHORT_ARRIVAL,
 } from './arrival.js';
+import { createBirds } from './birds.js';
 import { createGate } from './gate.js';
 import { makeHiker, makePet } from './hiker.js';
 import { centerZ, clamp, fbm, mix, noise, ridged, seeded, smooth } from './math.js';
@@ -1072,23 +1073,9 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     scene.add(s);
     return s;
   });
-  const wing = new T.BufferGeometry();
-  wing.setAttribute(
-    'position',
-    new T.Float32BufferAttribute([0, 0, 0.35, 0, 0, -0.35, 1.7, 0, -0.25], 3),
-  );
-  wing.computeVertexNormals();
-  const birdMaterial = new T.MeshBasicMaterial({ color: '#17434a', side: T.DoubleSide });
-  const birds = Array.from({ length: 9 }, (_, i) => {
-    const b = new T.Group(),
-      l = new T.Mesh(wing, birdMaterial),
-      r = new T.Mesh(wing, birdMaterial);
-    r.scale.x = -1;
-    b.add(l, r);
-    b.userData = { l, r, row: Math.ceil(i / 2), side: i % 2 ? 1 : -1, phase: random() * 6 };
-    scene.add(b);
-    return b;
-  });
+  const birds = createBirds();
+  let birdsOut = 1; // fades as they leave for the night or a storm
+  scene.add(birds.flock);
   const boat = new T.Group();
   {
     const hull = mesh(
@@ -1889,7 +1876,6 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     lampUniforms.uGlow.value = mix(0.5, 1, night);
     M.window.emissiveIntensity = mix(0.18, 1.5, Math.max(night, storm * 0.6));
     for (const r of ranges) r.material.color.copy(skyNow.ground).lerp(skyNow.low, r.userData.haze);
-    birdMaterial.color.copy(skyNow.ground);
     for (const c of clouds) {
       c.position.x += c.userData.speed * dt * (still ? 0 : 1 + storm * 5);
       if (c.position.x > 190) c.position.x = -190;
@@ -1924,22 +1910,6 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     flag.scale.setScalar(mix(flag.scale.x, 0.95, ease(10)));
     hoop.scale.y = mix(hoop.scale.y, 1, ease(10));
     haloMaterial.opacity = 0.16 + 0.05 * Math.sin(time * 1.6);
-    birds.forEach((b) => {
-      const u = b.userData,
-        a = time * 0.11 + 1,
-        r = 58,
-        k = a - u.row * 0.055;
-      b.position.set(
-        6 + Math.cos(k) * (r + u.side * u.row * 2.4),
-        44 + Math.sin(k * 2) * 4 + u.row * 0.4,
-        Math.sin(k) * (r * 0.55 + u.side * u.row * 2.4),
-      );
-      b.rotation.y = -k + Math.PI;
-      const f = Math.sin(time * 6 + u.phase) * 0.5 + 0.1;
-      u.l.rotation.z = f;
-      u.r.rotation.z = -f;
-      b.visible = storm < 0.5 && night < 0.6;
-    });
     const bt = time * 0.02 + 0.4;
     boat.position.set(
       -30 + Math.sin(bt * 2) * 46,
@@ -1951,6 +1921,8 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
       Math.cos(bt * 2) > 0 ? 0.1 : Math.PI + 0.1,
       Math.sin(time * 1.2) * 0.04,
     );
+    birdsOut = mix(birdsOut, storm < 0.5 && night < 0.6 ? 1 : 0, ease(1.5));
+    birds.update(time, { lighthouse: lighthouse.position, boat: boat.position }, eye, birdsOut);
     smoke.forEach((s, i) => {
       const u = (time * 0.22 + i / 4) % 1;
       s.visible = homeShown !== 'rent';
