@@ -266,7 +266,7 @@ a {
 .hero-buttons {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 16px;
+  gap: 8px 12px;
   align-items: center;
 }
 
@@ -274,7 +274,8 @@ a {
   margin-top: 10px;
 }
 
-.hero-buttons .plain {
+.hero-buttons .plain,
+#replay-opening {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -717,6 +718,12 @@ svg:focus-visible {
   background: none;
   color: var(--ink);
   cursor: pointer;
+}
+
+a.button {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
 }
 
 .button.primary {

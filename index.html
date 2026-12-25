@@ -15,15 +15,59 @@
       href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Gabarito:wght@500;600;700&display=swap"
     />
     <link rel="stylesheet" href="styles/main.css" />
+    <link rel="stylesheet" href="styles/opening.css" />
+    <script src="src/ui/opening-check.js"></script>
     <script type="module" src="src/main.js"></script>
   </head>
   <body>
+    <div id="opening">
+      <p class="opening-words" aria-hidden="true">
+        <span style="--i: 0">How</span> <span style="--i: 1">soon</span>
+        <span style="--i: 2">can</span> <span style="--i: 3">you</span>
+        <span style="--i: 4">retire?</span>
+      </p>
+      <svg class="opening-scene" viewBox="0 0 1200 600" aria-hidden="true">
+        <path
+          class="opening-ridge far"
+          d="M-1400 1200V330L-1120 250L-900 310L-640 190L-420 290L-190 215L40 300L230 200L430 285L640 215L860 300L1080 190L1290 285L1500 205L1760 300L2020 210L2600 320V1200Z"
+        />
+        <g class="opening-sun">
+          <circle class="opening-glow" cx="750" cy="205" r="125" />
+          <circle cx="750" cy="205" r="72" />
+        </g>
+        <path
+          class="opening-ridge middle"
+          d="M-1400 1200V430L-1040 350L-760 430L-480 330L-170 420L90 300L330 410L560 340L800 405L1050 290L1330 415L1620 330L1900 430L2600 360V1200Z"
+        />
+        <g class="opening-ridge near">
+          <path
+            d="M-1400 1200V560L-700 540L-200 520L130 440L330 330L470 240L600 125L720 225L850 320L1080 430L1420 520L1900 540L2600 560V1200Z"
+          />
+          <path
+            class="opening-shade"
+            d="M600 125L720 225L850 320L1080 430L1420 520L1500 1200H760L690 520L640 330Z"
+          />
+          <path
+            class="opening-path"
+            pathLength="1"
+            d="M470 600C560 560 700 548 690 496S520 452 540 392S670 340 650 284S578 226 600 128"
+          />
+          <circle class="opening-walker" r="11" />
+          <g class="opening-flag">
+            <path class="opening-pole" d="M600 128V44" />
+            <path class="opening-cloth" d="M603 44L668 62L603 82Z" />
+          </g>
+        </g>
+      </svg>
+      <button class="button" id="skip-opening">Skip</button>
+    </div>
     <main>
       <div class="sky" id="sky">
         <section class="band top">
           <h1>How soon can you retire, and will the money last?</h1>
           <div class="hero-buttons">
             <button class="button primary" id="start-guide"></button>
+            <a class="button" id="open-3d" href="3d/">See it in 3D</a>
             <button class="plain" id="open-tour">How to use this</button>
           </div>
           <div class="hero" id="result" aria-live="polite">
@@ -438,6 +482,7 @@
           home, talk to a qualified professional who knows your situation, such as a fee-only
           fiduciary financial planner or a tax professional.
         </p>
+        <button class="plain" id="replay-opening" hidden>Play the opening again</button>
       </section>
     </main>
     <dialog id="guide" aria-labelledby="guide-question">
@@ -486,5 +531,6 @@
       </div>
     </dialog>
     <div id="summary-bar" hidden></div>
+    <div id="wipe" aria-hidden="true" hidden>Raising the island…</div>
   </body>
 </html>

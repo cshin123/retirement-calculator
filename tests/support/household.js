@@ -1,4 +1,6 @@
+import { analyze } from '../../src/analysis.js';
 import { EXAMPLE_VALUES } from '../../src/fields.js';
+import { Store } from '../../src/store.js';
 
 /** A household for tests: the page's made-up example with some values changed. */
 export const household = (changes = {}) => ({ ...EXAMPLE_VALUES, sellAuto: true, ...changes });
@@ -48,4 +50,12 @@ export function memoryStorage(initial = {}) {
     getItem: (key) => items.get(key) ?? null,
     setItem: (key, value) => items.set(key, value),
   };
+}
+
+/** Analyzes the page's example with some boxes filled in. */
+export function analyzeWith(changes = {}, housePlan = 'keep') {
+  const store = new Store();
+  for (const [id, value] of Object.entries(changes)) store.fill(id, value);
+  store.choosePlan(housePlan);
+  return analyze(store);
 }

@@ -1,0 +1,200 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { comparePlans, RISKS, risksFor } from '../src/analysis.js';
+import { cardFor } from '../src/island/cards.js';
+import { FIRST_LOOKS, loadLooks, randomizeLook, saveLooks } from '../src/island/looks.js';
+import { analyzeMoving, milestones, planOnIsland } from '../src/island/plans.js';
+import { pitch, TUNES } from '../src/island/tunes.js';
+import { walkInWords } from '../src/island/walk.js';
+import { waysToAdjust } from '../src/suggestions.js';
+import { analyzeWith, memoryStorage } from './support/household.js';
+
+function contextFor(analysis, storm = null) {
+  const plan = planOnIsland(analysis, storm);
+  return {
+    analysis,
+    plan,
+    storm,
+    signs: milestones(plan, analysis),
+    getSteps: () => waysToAdjust(analysis, comparePlans(analysis)),
+    getComparison: () => comparePlans(analysis),
+  };
+}
+
+const stormNamed = (word) => RISKS.find(({ name }) => name.includes(word));
+
+describe('planOnIsland', () => {
+  it('draws the same result the calculator gives', () => {
+    const analysis = analyzeWith({ retire: 60 });
+    const { result, scene } = planOnIsland(analysis, null);
+    assert.equal(result, analysis.result);
+    assert.equal(scene.need, analysis.result.need);
+    assert.equal(scene.points.length, analysis.result.years.length);
+  });
+
+  it('puts a storm in the plan without changing the numbers underneath', () => {
+    const analysis = analyzeWith();
+    const { household, result } = planOnIsland(analysis, stormNamed('Returns'));
+    assert.equal(household.pre, analysis.household.pre - 1);
+    assert.ok(result.gap < analysis.result.gap);
+    assert.equal(analysis.result.shortAge, null);
+  });
+
+  it('shows a rental to people with no home', () => {
+    const { scene } = planOnIsland(analyzeWith({ home: 0, mbal: 0, mpay: 0 }), null);
+    assert.equal(scene.house, 'rent');
+  });
+});
+
+describe('milestones', () => {
+  const topics = (changes) => {
+    const analysis = analyzeWith(changes);
+    return milestones(planOnIsland(analysis, null), analysis).map(({ topic }) => topic);
+  };
+
+  it('puts up signs in order of age', () => {
+    const analysis = analyzeWith({ retire: 55 });
+    const ages = milestones(planOnIsland(analysis, null), analysis).map(({ age }) => age);
+    assert.deepEqual(
+      ages,
+      ages.toSorted((a, b) => a - b),
+    );
+  });
+
+  it('warns about early withdrawals only for people who retire before 60', () => {
+    assert.ok(topics({ retire: 55 }).includes('penalty'));
+    assert.ok(!topics({ retire: 62 }).includes('penalty'));
+  });
+
+  it('leaves out what has already happened', () => {
+    assert.ok(!topics({ age: 70, retire: 70 }).includes('medicare'));
+  });
+
+  it('marks the mortgage only when there is one', () => {
+    assert.ok(topics({}).includes('mortgage'));
+    assert.ok(!topics({ mbal: 0, mpay: 0 }).includes('mortgage'));
+  });
+});
+
+describe('analyzeMoving', () => {
+  for (const [id, value] of [
+    ['retire', 58],
+    ['spend', 5_200],
+  ]) {
+    it(`matches the full analysis when ${id} moves`, () => {
+      const quick = analyzeMoving(analyzeWith(), id, value);
+      const full = analyzeWith({ [id]: value });
+      assert.deepEqual(quick.result, full.result);
+      for (const key of ['earliest', 'saferAge', 'picksEarliest', 'canRetireNow']) {
+        assert.equal(quick[key], full[key], key);
+      }
+      assert.equal(quick.ifReturnsLower.gap >= 0, full.ifReturnsLower.gap >= 0);
+    });
+  }
+});
+
+describe('cardFor', () => {
+  it('explains every sign, with and without a storm', () => {
+    const analysis = analyzeWith({ retire: 55, pension: 500, penage: 62, part: 800, partend: 63 });
+    for (const storm of [null, ...risksFor(analysis.household)]) {
+      const context = contextFor(analysis, storm);
+      assert.equal(context.signs.length, 6);
+      for (const { topic } of context.signs) {
+        const { title, text } = cardFor({ kind: 'sign', topic }, context);
+        assert.ok(title && text);
+        assert.doesNotMatch(`${title} ${text}`, /undefined|NaN|null/);
+      }
+    }
+  });
+
+  it('gives nothing for a sign that is gone', () => {
+    assert.equal(cardFor({ kind: 'sign', topic: 'pension' }, contextFor(analyzeWith())), null);
+  });
+
+  it('shows what a change would do', () => {
+    const { list } = cardFor({ kind: 'flag' }, contextFor(analyzeWith({ retire: 60 })));
+    const sooner = list.find(({ title }) => title.includes('sooner'));
+    assert.deepEqual(sooner.change, { retire: 59 });
+    assert.match(sooner.side, /short/);
+  });
+
+  it('suggests ways to fix a plan that runs out', () => {
+    const { title, list } = cardFor({ kind: 'out' }, contextFor(analyzeWith({ retire: 58 })));
+    assert.match(title, /runs out at \d+/);
+    assert.ok(list.length > 0 && list.length <= 4);
+  });
+
+  it('marks the house plan in use', () => {
+    const { list } = cardFor({ kind: 'house' }, contextFor(analyzeWith({}, 'down')));
+    assert.deepEqual(
+      list.filter(({ isOn }) => isOn).map(({ housePlan }) => housePlan),
+      ['down'],
+    );
+  });
+});
+
+describe('walkInWords', () => {
+  const wordsAt = (changes, age) => {
+    const { plan, signs } = contextFor(analyzeWith(changes));
+    return walkInWords(plan, signs, age);
+  };
+
+  it('follows a plan from work to the lighthouse', () => {
+    assert.match(wordsAt({}, 46).text, /Still working/);
+    assert.match(wordsAt({ retire: 63 }, 63).text, /Retirement day/);
+    assert.match(wordsAt({}, 95).text, /the money lasted/);
+  });
+
+  it('says so when the savings are gone', () => {
+    const { balance, text } = wordsAt({ retire: 55 }, 94);
+    assert.equal(balance, '$0');
+    assert.match(text, /savings are gone/);
+  });
+});
+
+describe('looks', () => {
+  it('come back the way they were saved', () => {
+    const storage = memoryStorage();
+    const looks = loadLooks(storage);
+    looks[0].hat = 'beanie';
+    saveLooks(storage, looks);
+    assert.deepEqual(loadLooks(storage), looks);
+  });
+
+  it('ignore anything that is not a choice', () => {
+    const saved = JSON.stringify([{ hat: 'crown', top: 'red"><script>' }]);
+    assert.deepEqual(loadLooks(memoryStorage({ 'island-look': saved })), FIRST_LOOKS);
+    assert.deepEqual(loadLooks(memoryStorage({ 'island-look': '{oops' })), FIRST_LOOKS);
+    assert.deepEqual(loadLooks(undefined), FIRST_LOOKS);
+  });
+
+  it('leave the shared pet alone when the partner is shuffled', () => {
+    const looks = loadLooks(undefined);
+    randomizeLook(looks, 1, () => 0.99);
+    assert.deepEqual(looks[0], FIRST_LOOKS[0]);
+    assert.equal(looks[1].pet, FIRST_LOOKS[1].pet);
+    assert.notDeepEqual(looks[1], FIRST_LOOKS[1]);
+  });
+});
+
+describe('tunes', () => {
+  const tunes = Object.values(TUNES).filter(({ chords }) => chords);
+
+  it('are tuned to A at 440', () => {
+    assert.equal(Math.round(pitch('A4')), 440);
+    assert.equal(Math.round(pitch('A5')), 880);
+    assert.equal(Math.round(pitch('C4')), 262);
+  });
+
+  it('have a melody that fits the chords and stays inside each bar', () => {
+    assert.ok(tunes.length >= 3);
+    for (const { name, chords, melody } of tunes) {
+      assert.equal(melody.length, chords.length, name);
+      for (const note of chords.flatMap((chord) => chord.split(' '))) assert.ok(pitch(note) > 20);
+      for (const [beat, note, length] of melody.flat()) {
+        assert.ok(pitch(note) > 20, `${name}: ${note}`);
+        assert.ok(beat >= 0 && beat + length <= 4, `${name}: ${note} at ${beat}`);
+      }
+    }
+  });
+});

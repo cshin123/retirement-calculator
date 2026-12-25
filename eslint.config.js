@@ -15,6 +15,9 @@ export default [
     },
   },
   // The math must stay free of the browser, so only the page itself gets browser globals.
-  { files: ['src/main.js', 'src/ui/**', 'src/island/**'], languageOptions: { globals: globals.browser } },
+  {
+    files: ['src/main.js', 'src/ui/**', 'src/island/**'],
+    languageOptions: { globals: globals.browser },
+  },
   { files: ['tests/**'], languageOptions: { globals: globals.node } },
 ];
