@@ -87,7 +87,10 @@
               <span id="example-note">Example numbers. </span>Educational estimate only, not
               financial advice. <button class="text inline" data-about>Read the disclosure</button>.
             </p>
-            <p class="small"><a href="../">Go back to the simple version</a></p>
+            <p class="small links">
+              <a href="../">Go back to the simple version</a>
+              <button class="text inline" id="replay-entrance" hidden>Replay the entrance</button>
+            </p>
           </div>
           <div data-tab="numbers" hidden>
             <div class="row">
@@ -160,6 +163,17 @@
           </div>
         </div>
       </section>
+    </div>
+    <div id="entrance" hidden>
+      <div id="entrance-title">
+        <p>Retirement island</p>
+        <p>A walk through your whole plan</p>
+      </div>
+      <div id="enter-choices" hidden>
+        <button class="pill" id="enter">Enter the island</button>
+        <button class="text" id="enter-quietly">Enter without music</button>
+      </div>
+      <button class="quiet" id="skip-entrance" hidden>Skip</button>
     </div>
     <dialog id="tunes" aria-labelledby="tunes-title">
       <h2 id="tunes-title">Music</h2>

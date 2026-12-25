@@ -58,3 +58,29 @@ export const ridged = (startX, startY) => {
 
 /** The path's middle, which winds a little from side to side. */
 export const centerZ = (x) => 10 * Math.sin(x * 0.035) + 4 * Math.sin(x * 0.08 + 1);
+
+/**
+ * A smooth ride through points in time.
+ *
+ * @param {number} time
+ * @param {[time: number, value: number][]} points In order. The ends are at rest.
+ */
+export function track(time, points) {
+  const last = points.length - 1;
+  if (time <= points[0][0]) return points[0][1];
+  if (time >= points[last][0]) return points[last][1];
+  const i = points.findIndex(([at]) => at > time) - 1;
+  const slope = (k) =>
+    k === 0 || k === last
+      ? 0
+      : (points[k + 1][1] - points[k - 1][1]) / (points[k + 1][0] - points[k - 1][0]);
+  const [[start, from], [end, to]] = [points[i], points[i + 1]];
+  const length = end - start;
+  const t = (time - start) / length;
+  return (
+    (2 * t ** 3 - 3 * t ** 2 + 1) * from +
+    (t ** 3 - 2 * t ** 2 + t) * length * slope(i) +
+    (3 * t ** 2 - 2 * t ** 3) * to +
+    (t ** 3 - t ** 2) * length * slope(i + 1)
+  );
+}

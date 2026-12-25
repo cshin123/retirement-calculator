@@ -18,6 +18,7 @@ import {
 import { cardFor } from './cards.js';
 import { fillTrack, listenToDials } from './dials.js';
 import { Editor } from './editor.js';
+import { Entrance } from './entrance.js';
 import { buildForm, makeBoxesEasyToFill, readBox, syncForm } from './form.js';
 import { createLabels } from './labels.js';
 import { pickHtml, tappedValue } from './pick.js';
@@ -70,6 +71,8 @@ const labels = createLabels(byId('labels'));
 let world = null;
 /** @type {Editor|null} */
 let editor = null;
+/** @type {Entrance|null} */
+let entrance = null;
 /** @type {ReturnType<typeof createPlayer>} */
 let player;
 /** @type {import('../analysis.js').Analysis} */
@@ -744,7 +747,7 @@ function listenToPage() {
 
 function placeLabels() {
   const isCovered = phone.matches && openTabId !== 'plan' && walk === null;
-  byId('labels').hidden = editor.isOpen;
+  byId('labels').hidden = editor.isOpen || Boolean(entrance?.isPlaying);
   if (card || isCovered) labels.hideAll();
   else labels.place(world.anchors(analysis.earliest), { area, plan: shown, walk });
 }
@@ -763,6 +766,7 @@ function drawFrame(seconds) {
   if (walk !== null && world.isPlaying) walkOn(seconds);
   world.step(seconds);
   world.draw();
+  entrance?.update();
   placeLabels();
   matchPageToSky();
 }
@@ -796,8 +800,21 @@ function startIsland() {
   listenToIsland();
 }
 
+/** People who asked for less motion go straight to the island. */
+function startEntrance() {
+  if (isStill) return;
+  entrance = new Entrance({ world, player, storage: browserStorage(), onEnd: layout });
+  byId('replay-entrance').hidden = false;
+  byId('replay-entrance').addEventListener('click', () => {
+    setStorm(null);
+    entrance.replay();
+  });
+  entrance.start();
+}
+
 function startDrawing() {
   layout();
+  startEntrance();
   requestAnimationFrame((now) => {
     lastTick = now;
     tick(now);
@@ -814,7 +831,7 @@ function showWithoutIsland() {
 
 function start() {
   buildForm();
-  player = createPlayer();
+  player = createPlayer(browserStorage());
   store.load();
   world = makeWorld();
   if (world) startIsland();
