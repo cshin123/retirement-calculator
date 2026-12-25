@@ -1,0 +1,218 @@
+/* The short opening: the sun comes up, a path climbs to a flag, and the view flies through to
+   the page. It plays only while <html> has the "opening" class. */
+#opening {
+  display: none;
+}
+
+.opening #opening {
+  --at: cubic-bezier(0.16, 1, 0.3, 1);
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: block;
+  overflow: hidden;
+  background: linear-gradient(var(--sky1), var(--sky2));
+  color: var(--ink);
+  animation: opening-leave 0.8s 2.6s ease-in both;
+}
+
+.opening-words {
+  position: absolute;
+  inset: 11vh 16px auto;
+  z-index: 1;
+  margin: 0 auto;
+  max-width: 1100px;
+  text-align: center;
+  font:
+    600 clamp(34px, min(11.5vw, 14vh), 96px) / 1.04 Gabarito,
+    Figtree,
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  animation: opening-words-leave 0.35s 2.6s ease-in both;
+}
+
+.opening-words span {
+  display: inline-block;
+  animation: opening-word 0.8s calc(0.45s + var(--i) * 0.11s) var(--at) both;
+}
+
+/* Sized by the height of the screen, with hills drawn well past both sides. */
+.opening-scene {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  height: 66vh;
+  aspect-ratio: 2;
+  overflow: visible;
+  translate: -50%;
+  transform-origin: 50% 24%;
+  animation: opening-fly 0.8s 2.6s ease-in both;
+}
+
+.opening-sun {
+  fill: var(--sun);
+  animation: opening-rise 1.7s 0.15s var(--at) both;
+  --from: 330px;
+}
+
+.opening-glow {
+  fill: var(--sun);
+  opacity: 0.28;
+}
+
+.opening-ridge {
+  animation: opening-rise 1.3s var(--at) both;
+}
+
+.opening-ridge.far {
+  fill: light-dark(#f19a78, #6d3a4a);
+  --from: 190px;
+}
+
+.opening-ridge.middle {
+  fill: light-dark(#cf7466, #43314a);
+  animation-delay: 0.1s;
+  --from: 320px;
+}
+
+.opening-ridge.near {
+  fill: var(--hill);
+  animation-delay: 0.2s;
+  --from: 480px;
+}
+
+.opening-shade {
+  fill: #fff;
+  opacity: 0.07;
+}
+
+.opening-path {
+  fill: none;
+  stroke: #ffd9a0;
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  animation: opening-draw 1.05s 0.95s cubic-bezier(0.5, 0, 0.3, 1) both;
+}
+
+.opening-walker {
+  fill: #fff;
+  offset-path: path(
+    'M470 600C560 560 700 548 690 496S520 452 540 392S670 340 650 284S578 226 600 128'
+  );
+  animation:
+    opening-walk 1.05s 0.95s cubic-bezier(0.5, 0, 0.3, 1) both,
+    opening-appear 0.2s 0.95s both;
+}
+
+.opening-flag {
+  transform-origin: 600px 128px;
+  animation: opening-plant 0.55s 1.95s cubic-bezier(0.3, 1.9, 0.5, 1) both;
+}
+
+.opening-pole {
+  stroke: #fff;
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+
+.opening-cloth {
+  fill: #e2502b;
+}
+
+#skip-opening {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  color: #fff;
+  border-color: #fff;
+  animation: opening-appear 0.4s 0.6s both;
+}
+
+@keyframes opening-leave {
+  0% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+@keyframes opening-fly {
+  to {
+    transform: scale(4.5);
+  }
+}
+
+@keyframes opening-words-leave {
+  to {
+    opacity: 0;
+    transform: translateY(-6vh);
+  }
+}
+
+@keyframes opening-word {
+  from {
+    opacity: 0;
+    transform: translateY(0.6em);
+  }
+}
+
+@keyframes opening-rise {
+  from {
+    transform: translateY(var(--from));
+  }
+}
+
+@keyframes opening-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes opening-walk {
+  from {
+    offset-distance: 0%;
+  }
+  to {
+    offset-distance: 100%;
+  }
+}
+
+@keyframes opening-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes opening-plant {
+  from {
+    transform: scale(0);
+  }
+}
+
+/* The way into the 3D version. Its first screen, in island.css, matches this one. */
+#wipe {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-content: center;
+  background: linear-gradient(#ffe3c6, #ffb28a);
+  color: #0b2e33;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+#wipe[hidden] {
+  display: none;
+}

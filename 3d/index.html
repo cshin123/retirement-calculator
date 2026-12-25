@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Retirement island, the 3D retirement calculator</title>
+    <meta
+      name="description"
+      content="Walk through your retirement plan as a 3D island. The mountain is your savings, and the path shows how long they last."
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#ffe3c6" />
+    <link rel="icon" href="../icon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Gabarito:wght@500;600;700&display=swap"
+    />
+    <link rel="stylesheet" href="../styles/island.css" />
+    <link rel="modulepreload" href="../vendor/three-0.160.0/three.module.min.js" />
+    <script type="module" src="../src/island/main.js"></script>
+  </head>
+  <body>
+    <canvas id="view" tabindex="0" role="img" aria-label="Your savings drawn as an island"></canvas>
+    <div id="loading">Raising the island…</div>
+    <div id="labels"></div>
+    <div id="ui">
+      <header id="top">
+        <h1>How soon can you retire?</h1>
+        <div aria-live="polite">
+          <p id="label"></p>
+          <p class="answer" id="answer"></p>
+        </div>
+        <div class="figures" id="figures"></div>
+        <button class="quiet" id="why">Why?</button>
+        <button class="quiet" id="music" aria-label="Music" aria-haspopup="dialog" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 18V5l11-2v13" />
+            <circle cx="6.500" cy="18" r="2.500" />
+            <circle cx="17.500" cy="16" r="2.500" />
+          </svg>
+        </button>
+        <p id="says"></p>
+      </header>
+      <div id="actions">
+        <button class="pill" id="walk">
+          <svg viewBox="0 0 13 14" aria-hidden="true"><path d="M1 0l12 7L1 14z" /></svg>Walk your
+          life</button
+        ><button class="quiet" id="hiker">Edit hiker</button
+        ><button class="quiet" id="earliest" hidden></button
+        ><button class="quiet" id="clear" hidden>Clear the sky</button>
+      </div>
+      <section id="dock" aria-label="Controls">
+        <nav id="tabs"></nav>
+        <div id="sheet-head">
+          <h2 id="sheet-title"></h2>
+          <button id="sheet-close" aria-label="Close">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+        <div id="sheet">
+          <div data-tab="plan">
+            <div class="dial">
+              <label for="retire-slider">Retire at</label><b id="retire-out"></b
+              ><button data-dial="retire" data-by="-1" aria-label="Retire a year sooner">−</button
+              ><input type="range" id="retire-slider" step="1" /><button
+                data-dial="retire"
+                data-by="1"
+                aria-label="Retire a year later"
+              >
+                +
+              </button>
+            </div>
+            <div class="dial">
+              <label for="spend-slider">Spend each month</label><b id="spend-out"></b
+              ><button data-dial="spend" data-by="-100" aria-label="Spend $100 less">−</button
+              ><input type="range" id="spend-slider" min="0" step="50" /><button
+                data-dial="spend"
+                data-by="100"
+                aria-label="Spend $100 more"
+              >
+                +
+              </button>
+            </div>
+            <p id="plan-says"></p>
+            <p class="small" id="scale"></p>
+            <p class="small">
+              <span id="example-note">Example numbers. </span>Educational estimate only, not
+              financial advice. <button class="text inline" data-about>Read the disclosure</button>.
+            </p>
+            <p class="small"><a href="../">Go back to the simple version</a></p>
+          </div>
+          <div data-tab="numbers" hidden>
+            <div class="row">
+              <h2>Your numbers</h2>
+              <div>
+                <button class="quiet" id="undo">Undo</button>
+                <button class="quiet" id="reset">Start over</button>
+              </div>
+            </div>
+            <p class="small">
+              Rough is fine. Dashed boxes are examples or guesses. What you type stays in this
+              browser.
+            </p>
+            <div id="notices" role="status"></div>
+            <div id="fields"></div>
+            <button class="text" data-about>What this covers, and the disclosure</button>
+          </div>
+          <div data-tab="house" hidden>
+            <h2>What happens to the house</h2>
+            <p id="house-says"></p>
+            <div id="house-list" role="radiogroup" aria-label="House plan"></div>
+          </div>
+          <div data-tab="storms" hidden>
+            <h2>What if…</h2>
+            <p>
+              Tap one to send a storm and see what it does. The years show how much longer you’d
+              have to work.
+            </p>
+            <div id="storm-list"></div>
+          </div>
+          <div data-tab="sooner" hidden>
+            <h2 id="steps-title"></h2>
+            <p id="steps-note"></p>
+            <div id="step-list"></div>
+            <button class="quiet" id="undo-idea">Undo</button>
+          </div>
+        </div>
+        <div id="editor" hidden>
+          <div class="row">
+            <h2 id="editor-title">Your hiker</h2>
+            <div id="who" class="seg" role="group" aria-label="Who to change">
+              <button data-who="0">You</button><button data-who="1">Partner</button>
+            </div>
+            <div>
+              <button class="quiet" id="surprise">Shuffle</button>
+              <button class="pill" id="done">Done</button>
+            </div>
+          </div>
+          <div id="pages" class="seg" role="group" aria-label="What to change"></div>
+          <div id="parts"></div>
+        </div>
+        <div id="card" hidden>
+          <div class="row">
+            <h2 id="card-title"></h2>
+            <button class="quiet" id="card-close">Close</button>
+          </div>
+          <p id="card-text" aria-live="polite"></p>
+          <div id="card-list"></div>
+          <button class="quiet" id="card-undo">Undo</button>
+        </div>
+        <div id="journey" hidden>
+          <div class="row">
+            <b class="big" id="walk-age"></b><b class="big" id="walk-money"></b>
+          </div>
+          <input type="range" id="walk-slider" step="0.01" aria-label="Age on the walk" />
+          <p id="walk-says"></p>
+          <div class="row buttons">
+            <button class="pill" id="play">Pause</button
+            ><button class="quiet" id="stop">Back to the plan</button>
+          </div>
+        </div>
+      </section>
+    </div>
+    <dialog id="tunes" aria-labelledby="tunes-title">
+      <h2 id="tunes-title">Music</h2>
+      <div id="tune-list"></div>
+      <form method="dialog"><button class="pill">Done</button></form>
+    </dialog>
+    <dialog id="about" aria-labelledby="about-title">
+      <h2 id="about-title">About this estimate</h2>
+      <p>
+        The island is a different way to look at the <a href="../">retirement calculator</a>. It
+        runs the same math and shares the same numbers, so what you change here shows up there too.
+        That page lists every assumption, its sources and the year by year table.
+      </p>
+      <p>
+        Height above the sea is your savings, in today’s dollars. Use the sliders under Plan to
+        change when you retire and what you spend. Tap the flag, the house, a sign or the lighthouse
+        to see why it’s there and what you could change. The signs on the path mark real dates in
+        your plan, such as when Medicare starts. The gold ring floats at the amount you need on the
+        day you retire. If the path reaches the lighthouse, the money lasts to the end of the plan.
+        If it goes under water, that’s where the money runs out.
+      </p>
+      <p>
+        The storms under What if change the numbers only while they’re on. Your numbers and your
+        hiker’s look are saved only in this browser. The weather itself, the trees and the sea are
+        decoration.
+      </p>
+      <h3>Financial disclosure</h3>
+      <p>
+        This calculator is for general education only. It isn’t financial, investment, tax, legal or
+        insurance advice, and it doesn’t recommend any product, account or strategy. Using it
+        doesn’t create an adviser, fiduciary or client relationship with anyone.
+      </p>
+      <p>
+        The results are hypothetical. They depend on the numbers you enter, on guesses for anything
+        you leave out, and on steady returns that real markets never deliver. They don’t predict or
+        guarantee what will happen. All investing carries risk, including losing money, and past
+        performance doesn’t guarantee future results.
+      </p>
+      <p>
+        Tax, Social Security and Medicare figures are for 2027. They were checked against public
+        sources on December 24, 2026, and may be out of date or contain errors. State rules are
+        simplified. The calculator isn’t affiliated with or endorsed by the IRS, the Social Security
+        Administration, Medicare or any company named here.
+      </p>
+      <p>
+        It comes as is, with no warranty. Before you retire, move money, claim benefits or sell a
+        home, talk to a qualified professional who knows your situation, such as a fee-only
+        fiduciary financial planner or a tax professional.
+      </p>
+
+      <form method="dialog"><button class="pill">Close</button></form>
+    </dialog>
+  </body>
+</html>

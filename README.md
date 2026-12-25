@@ -1,12 +1,12 @@
 # Retirement calculator
 
-How soon can you retire, and will the money last? This one-page calculator for U.S. households answers with an age, then shows what would move it.
+How soon can you retire, and will the money last? This calculator for U.S. households answers with an age, then shows what would move it.
 
-**Try it:** https://cshin123.github.io/retirement-calculator/
+**Try it:** https://cshin123.github.io/retirement-calculator/, or [see it in 3D](https://cshin123.github.io/retirement-calculator/3d/)
 
 > **Not financial advice.** This is an educational estimate. Please read the [financial disclosure](#financial-disclosure).
 
-<img src="docs/screenshot.png" width="360" alt="The calculator on a phone, showing an example answer of retiring at 62">
+<img src="docs/screenshot.png" width="360" alt="The calculator on a phone, showing an example answer of retiring at 62"> <img src="docs/screenshot-3d.png" width="360" alt="The same plan in 3D, as a mountain island with a flag at the peak and a lighthouse at the far end">
 
 ## What it does
 
@@ -16,9 +16,10 @@ How soon can you retire, and will the money last? This one-page calculator for U
 - Compares keeping the house, buying smaller, and selling to rent, including the tax on the sale.
 - Shows four quick tips on a first visit, and again from "How to use this".
 - Works out what would get you there sooner: spending less, saving more, part-time work, or selling.
+- Draws the same plan as a 3D island you can turn, zoom and walk along. Its mountain is your savings at each age, and storms show what could go wrong.
 - Works for any adult age, single or married, with or without a house, a 401(k) or a Roth.
 
-The numbers that show at first are made up. What you type is saved only in your own browser. The page has no analytics, and the only outside request it makes is for fonts from Google Fonts.
+The numbers that show at first are made up. What you type is saved only in your own browser. The pages have no analytics, and the only outside request they make is for fonts from Google Fonts.
 
 ## What the math covers
 
@@ -32,13 +33,13 @@ It assumes steady returns, treats couples as the same age, and counts no health 
 
 ## Run it
 
-The page is plain HTML, CSS and JavaScript modules, with no build step and no runtime dependencies. Browsers only load modules from a web server, so start a small one:
+The pages are plain HTML, CSS and JavaScript modules, with no build step and nothing to install. The 3D page uses [three.js](https://threejs.org), which is kept in `vendor/` under its MIT license. The main page never loads it. Browsers only load modules from a web server, so start a small one:
 
 ```sh
 python3 -m http.server 8000
 ```
 
-Then open http://localhost:8000.
+Then open http://localhost:8000, or http://localhost:8000/3d/ for the island.
 
 ## Tests
 
@@ -50,24 +51,27 @@ npm run check            # lint, formatting and unit tests
 npm run test:reference   # compare with a second model, about 20 seconds
 ```
 
-- **Unit tests** check the tax, Social Security, mortgage, health and withdrawal rules against figures worked out by hand. They also check the suggestions, the wording, and saving and undo.
+- **Unit tests** check the tax, Social Security, mortgage, health and withdrawal rules against figures worked out by hand. They also check the suggestions, the wording, saving and undo, and that the 3D page gives the same answers and disclosure.
 - **The reference check** compares the results with a second version of the model, written separately in Python, on made-up households.
 
 Both run on every push.
 
 ## How the code is laid out
 
-| Path                                              | What's there                                                     |
-| ------------------------------------------------- | ---------------------------------------------------------------- |
-| `src/engine/`                                     | The math. No page code, so it can be tested or reused on its own |
-| `src/engine/constants.js`                         | Every tax and benefit figure for the year, with its source       |
-| `src/analysis.js`, `suggestions.js`, `notices.js` | Turn results into answers and next steps                         |
-| `src/wording.js`                                  | The sentences on the page                                        |
-| `src/store.js`                                    | What someone has typed, with undo and saving                     |
-| `src/ui/`                                         | Drawing the page, the hill and the question-by-question guide    |
-| `tests/`                                          | Unit tests, and the Python reference model in `support/`         |
+| Path                                              | What's there                                                                                |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `src/engine/`                                     | The math. No page code, so it can be tested or reused on its own                            |
+| `src/engine/constants.js`                         | Every tax and benefit figure for the year, with its source                                  |
+| `src/analysis.js`, `suggestions.js`, `notices.js` | Turn results into answers and next steps                                                    |
+| `src/wording.js`                                  | The sentences on the page                                                                   |
+| `src/store.js`                                    | What someone has typed, with undo and saving                                                |
+| `src/ui/`                                         | Drawing the page, the hill, the opening and the question-by-question guide                  |
+| `src/island/`                                     | The 3D page. `world.js` draws it, `plans.js` and `cards.js` turn results into what it shows |
+| `3d/index.html`                                   | The 3D page's markup                                                                        |
+| `vendor/`                                         | three.js, unchanged                                                                         |
+| `tests/`                                          | Unit tests, and the Python reference model in `support/`                                    |
 
-To move to a new tax year, update `constants.js`, the figures in the text and sources in `index.html`, and the tables in the reference model.
+To move to a new tax year, update `constants.js`, the figures in the text and sources in `index.html`, the disclosure in `3d/index.html`, and the tables in the reference model.
 
 ## Financial disclosure
 

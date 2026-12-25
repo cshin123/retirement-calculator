@@ -10,10 +10,11 @@ import {
 } from './fields.js';
 import { HOUSE_PLANS, Store } from './store.js';
 import { waysToAdjust, waysToRetireSooner } from './suggestions.js';
-import { byId, onArrowKeys, prefersLessMotion } from './ui/dom.js';
+import { browserStorage, byId, onArrowKeys, prefersLessMotion } from './ui/dom.js';
 import { buildForm, showError, syncForm } from './ui/form.js';
 import { Guide } from './ui/guide.js';
 import { Hill } from './ui/hill.js';
+import { isOpeningPlaying, listenToReplay, openingLeaves } from './ui/opening.js';
 import { Tour } from './ui/tour.js';
 import {
   renderAmounts,
@@ -26,19 +27,11 @@ import {
   renderSummaryBar,
   renderYears,
 } from './ui/render.js';
+import { listenToOpen3d } from './ui/wipe.js';
 import { questionsAsText, resultsAsText } from './wording.js';
 
 /** Wait after a slider stops before updating the rest of the page. */
 const SETTLE_MS = 180;
-
-/** The browser's storage, or nothing where the browser blocks it. */
-function browserStorage() {
-  try {
-    return window.localStorage;
-  } catch {
-    return undefined;
-  }
-}
 
 const store = new Store(browserStorage());
 let hill;
@@ -214,6 +207,7 @@ async function copyText(text) {
   }
 }
 
+/** @returns {Tour} */
 function listenToButtons() {
   const guide = new Guide(store, () => {
     window.scrollTo(0, 0);
@@ -223,7 +217,8 @@ function listenToButtons() {
   byId('open-guide').addEventListener('click', () => guide.open());
   const tour = new Tour(browserStorage(), () => guide.open());
   byId('open-tour').addEventListener('click', () => tour.open());
-  tour.openOnFirstVisit();
+  listenToReplay(raiseHill);
+  listenToOpen3d();
   byId('undo').addEventListener('click', () => {
     store.undo();
     refresh();
@@ -246,6 +241,7 @@ function listenToButtons() {
     const hasExamples = EXAMPLE_IDS.some((id) => !store.isFilledIn(id));
     copyText(resultsAsText(analysis, comparison, hasExamples));
   });
+  return tour;
 }
 
 /** Shows the summary bar once the answer has scrolled away. */
@@ -255,6 +251,8 @@ function watchAnswer() {
   });
   observer.observe(byId('sky'));
 }
+
+const raiseHill = () => hill.show(sceneOf(analysis), 'rise');
 
 function start() {
   buildForm();
@@ -266,10 +264,16 @@ function start() {
   listenToPlanButtons('plan-switch');
   listenToPlanButtons('plan-cards');
   listenToAssumptions();
-  listenToButtons();
+  const tour = listenToButtons();
   watchAnswer();
   store.load();
-  refresh('rise');
+
+  const hasOpening = isOpeningPlaying();
+  refresh(hasOpening ? 'jump' : 'rise');
+  openingLeaves().then(() => {
+    if (hasOpening) raiseHill();
+    tour.openOnFirstVisit();
+  });
 }
 
 start();

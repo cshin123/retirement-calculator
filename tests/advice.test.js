@@ -1,19 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { analyze, comparePlans, measureRisks, saleSteps } from '../src/analysis.js';
+import { comparePlans, measureRisks, saleSteps } from '../src/analysis.js';
 import { moneyLasts } from '../src/engine/plan.js';
 import { dollars, escapeHtml, shortDollars, shortfall } from '../src/format.js';
 import { findNotices } from '../src/notices.js';
-import { Store } from '../src/store.js';
 import { waysToAdjust, waysToRetireSooner } from '../src/suggestions.js';
 import { assumptionsInWords, compareInWords, headline, resultsAsText } from '../src/wording.js';
-
-function analyzeWith(changes = {}, plan = 'keep') {
-  const store = new Store();
-  for (const [id, value] of Object.entries(changes)) store.fill(id, value);
-  store.choosePlan(plan);
-  return analyze(store);
-}
+import { analyzeWith } from './support/household.js';
 
 describe('format', () => {
   it('writes dollars in full and in short', () => {
