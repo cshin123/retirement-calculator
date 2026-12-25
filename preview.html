@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Island before and after</title>
+    <meta
+      name="claude:search"
+      content="A live 3D island with a switch between two looks: the simple one used today and a richer one lit by a sunset photo, with photo textures, fuller trees, grass and surf. Drag to turn, pinch to zoom, and see how smoothly each look runs on the device. A before and after comparison."
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0d383f" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600&family=Gabarito:wght@600&display=swap"
+    />
+    <link rel="stylesheet" href="./styles/preview.css" />
+  </head>
+  <body>
+    <canvas id="before" aria-label="The island as it looks today"></canvas>
+    <canvas id="after" aria-label="The island with the new look"></canvas>
+    <p id="loading" role="status">Raising both islands…</p>
+    <h1 id="name">New look</h1>
+    <main id="panel">
+      <div class="switch" id="looks" role="group" aria-label="Which look">
+        <button data-look="before" aria-pressed="false">Today</button>
+        <button data-look="after" aria-pressed="true">New look</button>
+      </div>
+      <div class="switch small" id="places" role="group" aria-label="Where to look">
+        <button data-place="all" aria-pressed="true">Whole island</button>
+        <button data-place="house" aria-pressed="false">Up close</button>
+      </div>
+      <p id="speed" aria-live="off">Measuring how smoothly it runs…</p>
+      <p id="hint">Drag to turn it. Pinch to zoom.</p>
+    </main>
+    <script type="module" src="./src/island/preview.js"></script>
+  </body>
+</html>
