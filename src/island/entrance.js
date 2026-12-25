@@ -74,6 +74,7 @@ export class Entrance {
     // Tapping "See it in 3D" asks for the whole thing, gate and all.
     if (!page && hasEntered(this.#storage)) {
       this.#world.arrive({ isShort: true });
+      this.#player.stopFanfare();
       this.#show('flight');
       return;
     }

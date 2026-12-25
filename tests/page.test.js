@@ -27,6 +27,7 @@ const PAGES = [
       'ui/render.js',
       'ui/tour.js',
       'ui/wipe.js',
+      'ui/chest-sound.js',
     ],
     madeByCode: ['hill-pointer'],
   },

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { saveTune } from '../src/island/player.js';
+import { isSoundOff } from '../src/ui/chest-sound.js';
 import { fontsWithin } from '../src/ui/picture.js';
 import { growingCircle, HINTS } from '../src/ui/wipe.js';
 import { memoryStorage } from './support/household.js';
@@ -84,6 +86,21 @@ describe('the chest', () => {
       HINTS.map((hint) => Number.parseInt(hint.match(/\d/)?.[0] ?? 0, 10)),
       [3, 2, 1, 0],
     );
+  });
+});
+
+describe('isSoundOff', () => {
+  it('follows the music button on the 3D page', () => {
+    const storage = memoryStorage();
+    assert.equal(isSoundOff(storage), false);
+    saveTune(storage, '');
+    assert.equal(isSoundOff(storage), true);
+    saveTune(storage, 'night');
+    assert.equal(isSoundOff(storage), false);
+  });
+
+  it('leaves sound on where storage is blocked', () => {
+    assert.equal(isSoundOff(undefined), false);
   });
 });
 

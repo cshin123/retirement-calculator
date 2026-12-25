@@ -1,4 +1,5 @@
-import { byId, prefersLessMotion } from './dom.js';
+import { createChestPlayer } from './chest-sound.js';
+import { browserStorage, byId, prefersLessMotion } from './dom.js';
 import { drawPicture, leavePicture, prepareFonts, takePicture } from './picture.js';
 
 /** A slow phone gets the sunset instead of a wait. */
@@ -83,6 +84,10 @@ class Chest {
   /** A picture of the page with the chest open, and what the page looked like for it. */
   #picture = null;
 
+  get taps() {
+    return this.#taps;
+  }
+
   get isOpen() {
     return this.#taps === TAPS_TO_OPEN;
   }
@@ -132,9 +137,11 @@ export function listenToOpen3d() {
   const link = byId('open-3d');
   const wipe = byId('wipe');
   const chest = new Chest();
+  const sound = createChestPlayer(browserStorage());
   link.addEventListener(
     'pointerdown',
     () => {
+      sound.prepare();
       prepareFonts();
       loadAhead(link.href);
     },
@@ -148,6 +155,7 @@ export function listenToOpen3d() {
     // A key press or a screen reader opens it the first time.
     if (event.detail === 0) chest.show(TAPS_TO_OPEN);
     else chest.tap();
+    sound.tap(chest.taps);
     if (!chest.isOpen) return;
     const opened = wait(OPENING_MS);
     inTime(chest.getPicture())
@@ -157,6 +165,7 @@ export function listenToOpen3d() {
         () => opened.then(() => fillWithSunset(link, wipe)),
       );
   });
+  window.addEventListener('pagehide', () => sound.close());
   // Coming back with the Back button shows the page as it was left, sunset and all.
   window.addEventListener('pageshow', () => {
     for (const animation of wipe.getAnimations()) animation.cancel();
