@@ -1,6 +1,9 @@
 import { FANFARE, pitch, TUNES } from './tunes.js';
 
-// Every sound is made in the browser, so there's nothing to download.
+// Every sound is made in the browser, so there's nothing to download. Making a note takes several
+// sound generators, which is a lot for a phone that's also drawing the island, and the sound breaks
+// up when it falls behind. So each different note is recorded once, off to the side, and played
+// back from then on.
 
 /** `out` is a live or an offline audio context, so the same music can be heard or measured. */
 export function createMusic(out) {
@@ -28,7 +31,8 @@ export function createMusic(out) {
   const limit = out.createDynamicsCompressor();
   limit.threshold.value = -12;
   limit.ratio.value = 8;
-  limit.connect(out.destination);
+  // The limiter lets the start of a loud note through, so this leaves room above it.
+  limit.connect(gain(0.86, out.destination));
   const master = gain(0, limit),
     tone = filter('lowpass', 9000, master);
   const room = out.createConvolver();
@@ -104,32 +108,101 @@ export function createMusic(out) {
   rain.connect(filter('highpass', 2500, rainLevel));
   rain.start();
 
-  /** One note: oscillators [type, frequency ratio, level, seconds to fade] under one attack. */
-  function note(frequency, at, length, level, to, parts, attack = 0.006, release = 0.3) {
-    const body = gain(0, to);
-    body.gain.setValueAtTime(0, at);
-    body.gain.linearRampToValueAtTime(level, at + attack);
-    body.gain.setValueAtTime(level, Math.max(at + attack, at + length));
-    body.gain.linearRampToValueAtTime(0, Math.max(at + attack, at + length) + release);
-    const end = Math.max(at + attack, at + length) + release;
-    let left = parts.length;
-    for (const [type, ratio, share, fade] of parts) {
-      const o = out.createOscillator(),
-        g = gain(share, body);
-      o.type = type;
-      o.frequency.value = frequency * ratio;
-      if (fade) {
-        g.gain.setValueAtTime(share, at);
-        g.gain.setTargetAtTime(0, at, fade);
+  /** Recorded notes, by what they sound like, or null while one waits to be recorded. */
+  const recorded = new Map();
+  const toRecord = [];
+  /** The recordings that only the fanfare uses. */
+  let fanfareOnly = [];
+  let isRecording = false,
+    isRehearsing = false;
+
+  async function recordAll() {
+    if (isRecording) return;
+    isRecording = true;
+    while (toRecord.length) {
+      const { key, seconds, build } = toRecord.shift();
+      try {
+        const studio = new OfflineAudioContext(1, Math.ceil(seconds * rate), rate);
+        build(studio, 0, studio.destination);
+        const recording = await studio.startRendering();
+        if (recorded.has(key)) recorded.set(key, recording);
+      } catch {
+        // It stays null, and that note keeps being made live.
       }
-      o.connect(g);
-      o.start(at);
-      o.stop(end);
-      o.onended = () => {
-        g.disconnect();
-        if (!--left) body.disconnect();
-      };
     }
+    isRecording = false;
+  }
+
+  /**
+   * Plays a sound from its recording, or makes it live until there is one.
+   *
+   * @param {string} key The same for two sounds only if they'd be the same but for how loud.
+   * @param {number} seconds From its start until it's silent.
+   * @param {(on: BaseAudioContext, at: number, to: AudioNode) => void} build
+   */
+  function sound(key, seconds, at, level, to, build) {
+    if (!recorded.has(key)) {
+      recorded.set(key, null);
+      toRecord.push({ key, seconds, build });
+      recordAll();
+    }
+    if (isRehearsing) return;
+    const body = gain(level, to);
+    const recording = recorded.get(key);
+    if (!recording) {
+      build(out, at, body);
+      return;
+    }
+    const s = out.createBufferSource();
+    s.buffer = recording;
+    s.connect(body);
+    s.start(at);
+    s.onended = () => body.disconnect();
+  }
+
+  /**
+   * One note, or several struck together: oscillators [type, frequency ratio, level, seconds to
+   * fade] under one attack.
+   */
+  function shapeNote(on, frequencies, at, length, to, parts, attack, release) {
+    const body = on.createGain(),
+      held = Math.max(at + attack, at + length),
+      end = held + release;
+    body.connect(to);
+    body.gain.setValueAtTime(0, at);
+    body.gain.linearRampToValueAtTime(1, at + attack);
+    body.gain.setValueAtTime(1, held);
+    body.gain.linearRampToValueAtTime(0, end);
+    let left = parts.length * frequencies.length;
+    for (const frequency of frequencies)
+      for (const [type, ratio, share, fade] of parts) {
+        const o = on.createOscillator(),
+          g = on.createGain();
+        g.gain.value = share;
+        g.connect(body);
+        o.type = type;
+        o.frequency.value = frequency * ratio;
+        if (fade) {
+          g.gain.setValueAtTime(share, at);
+          g.gain.setTargetAtTime(0, at, fade);
+        }
+        o.connect(g);
+        o.start(at);
+        o.stop(end);
+        o.onended = () => {
+          g.disconnect();
+          if (!--left) body.disconnect();
+        };
+      }
+  }
+  const lengthOf = (length, attack, release) => Math.max(attack, length) + release;
+  function note(frequency, at, length, level, to, parts, attack = 0.006, release = 0.3) {
+    const frequencies = [frequency].flat();
+    const key = [frequencies.map((f) => f.toFixed(2)), length.toFixed(3), attack, release, parts];
+    const seconds = lengthOf(length, attack, release);
+    sound(key.join('|'), seconds, at, level, to, (on, when, where) =>
+      shapeNote(on, frequencies, when, length, where, parts, attack, release),
+    );
   }
   const KEYS = [
     ['sine', 1, 0.8, 1.1],
@@ -186,6 +259,7 @@ export function createMusic(out) {
           for (let i = 0; i < d.length; i++) d[i] *= Math.min(1, i / 40) * (1 - i / d.length);
         }),
       );
+    if (isRehearsing) return;
     const s = out.createBufferSource(),
       g = gain(level, to);
     s.buffer = strings.get(frequency);
@@ -194,6 +268,7 @@ export function createMusic(out) {
     s.onended = () => g.disconnect();
   }
   function brush(at, level, length, to) {
+    if (isRehearsing) return;
     const s = out.createBufferSource(),
       g = gain(0, to);
     s.buffer = rain.buffer;
@@ -204,6 +279,7 @@ export function createMusic(out) {
     s.onended = () => g.disconnect();
   }
   function thump(at, level, to) {
+    if (isRehearsing) return;
     const o = out.createOscillator(),
       g = gain(0, to);
     o.frequency.setValueAtTime(110, at);
@@ -218,12 +294,19 @@ export function createMusic(out) {
 
   /** A brass section on one note: it opens up bright, then mellows. */
   function brass(frequency, at, length, level, to) {
-    const bell = filter('lowpass', frequency, to);
-    bell.Q.value = 0.8;
-    bell.frequency.setValueAtTime(frequency * 1.2, at);
-    bell.frequency.linearRampToValueAtTime(Math.min(7000, frequency * 6), at + 0.07);
-    bell.frequency.setTargetAtTime(Math.min(4500, frequency * 3.2), at + 0.09, 0.25);
-    note(frequency, at, length, level, bell, BRASS, 0.035, Math.min(0.5, 0.12 + length * 0.2));
+    const attack = 0.035,
+      release = Math.min(0.5, 0.12 + length * 0.2);
+    const key = `brass|${frequency.toFixed(2)}|${length.toFixed(3)}`;
+    sound(key, lengthOf(length, attack, release), at, level, to, (on, when, where) => {
+      const bell = on.createBiquadFilter();
+      bell.type = 'lowpass';
+      bell.Q.value = 0.8;
+      bell.frequency.setValueAtTime(frequency * 1.2, when);
+      bell.frequency.linearRampToValueAtTime(Math.min(7000, frequency * 6), when + 0.07);
+      bell.frequency.setTargetAtTime(Math.min(4500, frequency * 3.2), when + 0.09, 0.25);
+      bell.connect(where);
+      shapeNote(on, [frequency], when, length, bell, BRASS, attack, release);
+    });
   }
   function drum(at, level, to) {
     note(pitch('D2'), at, 0.9, level, to, DRUM, 0.004, 0.4);
@@ -264,7 +347,7 @@ export function createMusic(out) {
         brush(at + (k / 2) * beat, k % 2 ? 0.05 : 0.022, 0.025, band.beat);
     } else {
       note(low, at, 3.4 * beat, 0.3, band.low, BASS, 0.03, 0.5);
-      for (const f of upper) note(f, at, 3.7 * beat, 0.05, band.pad, PAD, 1.1, 1.6);
+      note(upper, at, 3.7 * beat, 0.05, band.pad, PAD, 1.1, 1.6);
       if (t === TUNES.sunset)
         [0, 1, 2, 1, 0, 1, 2, 1].forEach((k, s) =>
           note(
@@ -299,6 +382,16 @@ export function createMusic(out) {
           band.lead,
           t.sound === 'marimba' ? MARIMBA : KEYS,
         );
+  }
+  /** Goes through a tune without a sound, so that all its notes are recorded ahead of time. */
+  function rehearse(t) {
+    if (!t) return;
+    const seats = band;
+    band = {};
+    isRehearsing = true;
+    for (let i = 0; i < t.chords.length * 2; i++) playBar(t, i, 0);
+    isRehearsing = false;
+    band = seats;
   }
   /** Lines up whole bars a little ahead of time, so a busy page can't make the music stumble. */
   function schedule(until) {
@@ -357,6 +450,18 @@ export function createMusic(out) {
     setTimeout(() => hall.disconnect(), 8000);
     fanfare = null;
   }
+  function playFanfareNotes(now, first, hall) {
+    const beat = 60 / FANFARE.bpm;
+    const play = (notes, playNote) => {
+      for (const [at, names, beats] of notes)
+        for (const name of names.split(' '))
+          playNote(inKey(name), Math.max(now, first + at * beat), beats * beat);
+    };
+    play(FANFARE.leadIn, (f, at, length) => note(f, at, length, 0.075, hall, PAD, length, 0.5));
+    play(FANFARE.strings, (f, at, length) => note(f, at, length, 0.07, hall, PAD, 0.3, 2.6));
+    play(FANFARE.trumpets, (f, at, length) => brass(f, at, length * 0.92, 0.17, hall));
+    play(FANFARE.horns, (f, at, length) => brass(f, at, length * 0.92, 0.12, hall));
+  }
   /** Air that rises until the first big chord, then falls away. */
   function rushOfAir(at, peak, to) {
     const air = out.createBufferSource();
@@ -401,6 +506,26 @@ export function createMusic(out) {
 
   return {
     schedule,
+    /** Records a tune's notes before they're needed, and the fanfare's if that's coming first. */
+    prepare(id, { withFanfare = false } = {}) {
+      const t = TUNES[id];
+      if (!t) return;
+      rehearse(t);
+      if (withFanfare) {
+        const now = tune,
+          shared = new Set(recorded.keys());
+        tune = t;
+        isRehearsing = true;
+        playFanfareNotes(0, 0, null);
+        isRehearsing = false;
+        tune = now;
+        fanfareOnly = [...recorded.keys()].filter((key) => !shared.has(key));
+      }
+    },
+    /** True once every note asked for so far has been recorded. */
+    get isPrepared() {
+      return !isRecording && !toRecord.length;
+    },
     get playing() {
       return Object.keys(TUNES).find((k) => TUNES[k] === tune) ?? '';
     },
@@ -415,6 +540,7 @@ export function createMusic(out) {
       }
       echo.delayTime.value = (0.75 * 60) / tune.bpm;
       slide(master.gain, 1.1, 0.4);
+      rehearse(tune);
       if (isAtGate) startDrone();
       else {
         slide(seaLevel.gain, tune.waves, 0.8);
@@ -448,17 +574,12 @@ export function createMusic(out) {
         beat = 60 / FANFARE.bpm,
         first = out.currentTime + leadIn,
         end = first + FANFARE.beats * beat;
-      const hall = bus(0.85, 0.8);
+      const hall = bus(0.76, 0.7);
       fanfare = hall;
-      const play = (notes, playNote) => {
-        for (const [at, names, beats] of notes)
-          for (const name of names.split(' '))
-            playNote(inKey(name), Math.max(now, first + at * beat), beats * beat);
-      };
-      play(FANFARE.leadIn, (f, at, length) => note(f, at, length, 0.075, hall, PAD, length, 0.5));
-      play(FANFARE.strings, (f, at, length) => note(f, at, length, 0.07, hall, PAD, 0.3, 2.6));
-      play(FANFARE.trumpets, (f, at, length) => brass(f, at, length * 0.92, 0.17, hall));
-      play(FANFARE.horns, (f, at, length) => brass(f, at, length * 0.92, 0.12, hall));
+      playFanfareNotes(now, first, hall);
+      // It's only played once, and its recordings are large.
+      for (const key of fanfareOnly) recorded.delete(key);
+      fanfareOnly = [];
       for (const [at, level] of FANFARE.drums)
         if (first + at * beat > now) drum(first + at * beat, level * 0.6, hall);
       for (const [at, level] of FANFARE.cymbals) cymbal(first + at * beat, level, hall);
@@ -484,7 +605,7 @@ export function createMusic(out) {
       if (!tune) return;
       voice?.stop();
       const line = out.createBufferSource();
-      const level = gain(1.15, limit);
+      const level = gain(1.08, limit);
       level.connect(gain(0.12, roomIn));
       line.buffer = recording;
       line.connect(level);
