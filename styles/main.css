@@ -547,6 +547,112 @@ dialog form {
   font-weight: 600;
 }
 
+/* Assumptions */
+#assumptions-note {
+  margin-top: 12px;
+  font-size: 16px;
+}
+
+#assumptions-note .plain {
+  /* Keeps a full-size tap area without spreading the lines of text. */
+  margin-block: -12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+#assumptions > * + * {
+  margin-top: 14px;
+}
+
+#assumptions-title:focus {
+  outline: 0;
+}
+
+#assumption-fields {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+}
+
+.assumption {
+  display: grid;
+  grid-template-rows: auto 1fr auto auto;
+  justify-items: start;
+  gap: 10px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--ink);
+}
+
+.assumption label {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.assumption .hint {
+  display: block;
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--soft);
+}
+
+.assumption .error {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--hot);
+}
+
+.assumption .error:empty {
+  display: none;
+}
+
+.badge {
+  padding: 2px 12px;
+  border-radius: 99px;
+  background: var(--ink);
+  color: var(--card);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.assumption.is-guess .badge {
+  outline: 2px dashed var(--edge);
+  outline-offset: -2px;
+  background: none;
+  color: var(--soft);
+}
+
+.stepper {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+
+.stepper .box {
+  flex: 1;
+}
+
+.stepper input {
+  text-align: center;
+}
+
+.step-button {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: none;
+  color: var(--ink);
+  font:
+    600 24px/1 Figtree,
+    system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+
 /* The tips shown on a first visit */
 #tour {
   background: none;
@@ -717,8 +823,8 @@ select {
   padding: 0 8px;
 }
 
-.field.is-guess .box,
-.field.is-guess select {
+.is-guess .box,
+.is-guess select {
   background: none;
   border: 2px dashed var(--edge);
   color: var(--soft);
@@ -726,8 +832,8 @@ select {
 
 .box:focus-within,
 select:focus,
-.field.is-guess .box:focus-within,
-.field.is-guess select:focus {
+.is-guess .box:focus-within,
+.is-guess select:focus {
   border: 2px solid var(--hot);
   outline: 0;
   color: var(--ink);

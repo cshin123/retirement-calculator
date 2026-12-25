@@ -1,4 +1,11 @@
-import { EXAMPLE_IDS, EXTRA_GROUPS, FIELDS, MAIN_GROUPS, showValue } from '../fields.js';
+import {
+  ASSUMPTIONS,
+  EXAMPLE_IDS,
+  EXTRA_GROUPS,
+  FIELDS,
+  MAIN_GROUPS,
+  showValue,
+} from '../fields.js';
 import { byId } from './dom.js';
 
 const UNIT = { money: ['$', ''], percent: ['', '%'], age: ['', ''] };
@@ -38,12 +45,30 @@ const extraGroupHtml = ({ title, fields }) => `
     <fieldset class="extra-fields" aria-label="${title}">${fields.map(fieldHtml).join('')}</fieldset>
   </details>`;
 
+const stepButton = ({ id, label }, direction, sign) =>
+  `<button class="step-button" data-field="${id}" data-direction="${direction}"
+    aria-label="${label}: ${direction > 0 ? 'more' : 'less'}">${sign}</button>`;
+
+const assumptionHtml = (field) => `
+  <div class="assumption" id="${field.id}-field">
+    <span class="badge" id="${field.id}-status"></span>
+    <label for="${field.id}">${field.label}<span class="hint">${field.hint}</span></label>
+    <div class="stepper">
+      ${stepButton(field, -1, '−')}${controlHtml(field)}${stepButton(field, 1, '+')}
+    </div>
+    <div class="error" id="${field.id}-error"></div>
+  </div>`;
+
+const isAssumption = (id) => ASSUMPTIONS.some((field) => field.id === id);
+
 export function buildForm() {
+  byId('assumption-fields').innerHTML = ASSUMPTIONS.map(assumptionHtml).join('');
   byId('main-fields').innerHTML = MAIN_GROUPS.map(mainGroupHtml).join('');
   byId('extra-fields').innerHTML = EXTRA_GROUPS.map(extraGroupHtml).join('');
 }
 
 function statusText(id, isFilledIn) {
+  if (isAssumption(id)) return isFilledIn ? 'Your number' : 'Our assumption';
   if (isFilledIn) return '';
   if (id === 'retire') return '(your earliest age)';
   return EXAMPLE_IDS.includes(id) ? '(example number)' : '(our guess)';

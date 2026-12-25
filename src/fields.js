@@ -11,6 +11,7 @@
  * @property {number} [max]
  * @property {[string, string][]} [options] For `choice`: value and label.
  * @property {string} [hint]
+ * @property {number} [step] How far the − and + buttons move it.
  */
 
 const MOST_MONEY = 50_000_000;
@@ -110,6 +111,34 @@ export const MAIN_GROUPS = [
   },
 ];
 
+/** What the answer rests on. Shown near it, each marked as an assumption. */
+export const ASSUMPTIONS = [
+  {
+    ...percent(
+      'pre',
+      'Savings grow before retiring',
+      6,
+      0,
+      12,
+      'Each year, with inflation included.',
+    ),
+    step: 0.5,
+  },
+  {
+    ...percent(
+      'post',
+      'Savings grow in retirement',
+      4,
+      0,
+      12,
+      'Each year. Set lower to be cautious.',
+    ),
+    step: 0.5,
+  },
+  { ...percent('infl', 'Prices rise', 2.5, 0, 10, 'Inflation each year.'), step: 0.5 },
+  { ...whole('end', 'Plan to age', 95, 70, 105, 'Longer is safer.'), step: 1 },
+];
+
 /** Boxes tucked away under "Make it more exact". */
 export const EXTRA_GROUPS = [
   {
@@ -182,13 +211,9 @@ export const EXTRA_GROUPS = [
     ],
   },
   {
-    title: 'Rates and how long to plan for',
+    title: 'State tax, home value, other saving',
     fields: [
-      whole('end', 'Plan to age', 95, 70, 105, 'Longer is safer.'),
       money('otherc', 'Going into other savings each month', 0, 100_000),
-      percent('pre', 'Yearly return before retiring', 6, 0, 12),
-      percent('post', 'Yearly return in retirement', 4, 0, 12, 'Cautious on purpose.'),
-      percent('infl', 'Inflation', 2.5, 0, 10),
       percent('hx', 'Health costs rise faster by', 1.5, 0, 8),
       percent('hgrow', 'Home value growth', 3, -5, 10),
       percent('state', 'State income tax', 4, 0, 14, 'Zero in states like Florida and Texas.'),
@@ -198,7 +223,9 @@ export const EXTRA_GROUPS = [
 
 /** @type {Record<string, Field>} */
 export const FIELDS = Object.fromEntries(
-  [...MAIN_GROUPS, ...EXTRA_GROUPS].flatMap((group) => group.fields).map((f) => [f.id, f]),
+  [...MAIN_GROUPS, { fields: ASSUMPTIONS }, ...EXTRA_GROUPS]
+    .flatMap((group) => group.fields)
+    .map((f) => [f.id, f]),
 );
 
 export const EXAMPLE_VALUES = Object.fromEntries(
@@ -236,6 +263,12 @@ export function isValid(field, value) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return false;
   if (field.kind === 'age' && !Number.isInteger(value)) return false;
   return value >= field.min && value <= field.max;
+}
+
+/** The value one press of − or + away, kept within the limits. */
+export function stepValue(field, value, direction) {
+  const next = Math.round((value + direction * field.step) * 100) / 100;
+  return Math.max(field.min, Math.min(field.max, next));
 }
 
 /** Reads typed text such as "$1,200" as a number, or NaN. */

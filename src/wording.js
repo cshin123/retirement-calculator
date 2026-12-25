@@ -124,6 +124,15 @@ export function headline(analysis) {
     : chosenAgeHeadline(analysis, phrase);
 }
 
+/** The assumptions behind the answer, in one or two sentences. */
+export function assumptionsInWords({ household, result }) {
+  const { pre, post, infl, end } = household;
+  const growth = result.yearsToRetirement
+    ? `savings grow ${pre}% a year until you retire and ${post}% after`
+    : `savings grow ${post}% a year`;
+  return `Assumes ${growth}, prices rise ${infl}% a year, and you live to ${end}.`;
+}
+
 /** The small print under the sliders. */
 export function targetDetail({ household, result, ifReturnsLower, ifReturnsHigher }) {
   const short = (amount) => shortDollars(roundForDisplay(amount));
@@ -215,7 +224,8 @@ export const questionsAsText = () =>
   QUESTIONS_TO_SEND.map((question, index) => `${index + 1}. ${question}`).join('\n');
 
 /** The results as plain text, for pasting into a message. */
-export function resultsAsText({ household, ownsHome, result }, comparison, hasExamples) {
+export function resultsAsText(analysis, comparison, hasExamples) {
+  const { household, ownsHome, result } = analysis;
   const note = hasExamples ? ' (some figures are still examples)' : '';
   const plans = comparison.map(({ plan, result: other, earliest }) => {
     const name = ownsHome ? PLAN_NAMES[plan] : 'Renting';
@@ -231,6 +241,7 @@ export function resultsAsText({ household, ownsHome, result }, comparison, hasEx
     '',
     ...plans,
     '',
+    assumptionsInWords(analysis),
     'An educational estimate, not financial advice.',
   ].join('\n');
 }

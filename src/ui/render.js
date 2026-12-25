@@ -1,8 +1,9 @@
 import { measureRisks, saleSteps } from '../analysis.js';
-import { EXAMPLE_IDS } from '../fields.js';
+import { ASSUMPTIONS, EXAMPLE_IDS } from '../fields.js';
 import { dollars, escapeHtml, roundForDisplay, shortDollars, yearCount } from '../format.js';
 import { findNotices } from '../notices.js';
 import {
+  assumptionsInWords,
   compareInWords,
   earliestText,
   gapText,
@@ -44,6 +45,8 @@ export function renderAnswer(/** @type {Analysis} */ analysis, store) {
   );
   setText('projected-label', result.yearsToRetirement ? 'You’re on track for' : 'You have');
   setText('target-detail', targetDetail(analysis));
+  setText('assumptions-summary', assumptionsInWords(analysis));
+  byId('reset-assumptions').hidden = !ASSUMPTIONS.some(({ id }) => store.isFilledIn(id));
 
   const left = EXAMPLE_IDS.filter((id) => !store.isFilledIn(id)).length;
   byId('start-guide').hidden = left === 0;

@@ -12,6 +12,7 @@ How soon can you retire, and will the money last? This one-page calculator for U
 
 - Finds the earliest age at which savings last to the end of the plan, plus a safer age that still works if returns come in lower.
 - Asks one question at a time, or lets you drag sliders and watch the answer change.
+- Labels its assumptions next to the answer, such as how fast savings grow, and lets you change each one.
 - Compares keeping the house, buying smaller, and selling to rent, including the tax on the sale.
 - Shows four quick tips on a first visit, and again from "How to use this".
 - Works out what would get you there sooner: spending less, saving more, part-time work, or selling.

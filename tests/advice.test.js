@@ -6,7 +6,7 @@ import { dollars, escapeHtml, shortDollars, shortfall } from '../src/format.js';
 import { findNotices } from '../src/notices.js';
 import { Store } from '../src/store.js';
 import { waysToAdjust, waysToRetireSooner } from '../src/suggestions.js';
-import { compareInWords, headline, resultsAsText } from '../src/wording.js';
+import { assumptionsInWords, compareInWords, headline, resultsAsText } from '../src/wording.js';
 
 function analyzeWith(changes = {}, plan = 'keep') {
   const store = new Store();
@@ -142,6 +142,13 @@ describe('wording', () => {
     assert.equal(answer(nothing), 'Not by 80 yet');
   });
 
+  it('spells out the assumptions in use', () => {
+    const text = assumptionsInWords(analyzeWith({ pre: 7, infl: 3, end: 100 }));
+    assert.match(text, /7% a year until you retire and 4% after/);
+    assert.match(text, /prices rise 3% a year, and you live to 100/);
+    assert.doesNotMatch(assumptionsInWords(analyzeWith({ other: 20_000_000 })), /until you retire/);
+  });
+
   it('names the plan that gets there soonest', () => {
     const plan = (name, earliest, gap = 0) => ({ plan: name, earliest, result: { gap } });
     const text = compareInWords([plan('keep', 60), plan('down', 57), plan('rent', null)], 45);
@@ -156,6 +163,7 @@ describe('wording', () => {
     const analysis = analyzeWith();
     const text = resultsAsText(analysis, comparePlans(analysis), true);
     assert.match(text, /some figures are still examples/);
+    assert.match(text, /Assumes savings grow/);
     assert.match(text, /not financial advice/);
   });
 });

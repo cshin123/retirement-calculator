@@ -1,5 +1,13 @@
 import { analyze, comparePlans } from './analysis.js';
-import { EXAMPLE_IDS, FIELDS, isValid, parseNumber, showValue } from './fields.js';
+import {
+  ASSUMPTIONS,
+  EXAMPLE_IDS,
+  FIELDS,
+  isValid,
+  parseNumber,
+  showValue,
+  stepValue,
+} from './fields.js';
 import { HOUSE_PLANS, Store } from './store.js';
 import { waysToAdjust, waysToRetireSooner } from './suggestions.js';
 import { byId, onArrowKeys, prefersLessMotion } from './ui/dom.js';
@@ -159,6 +167,31 @@ function listenToPlanButtons(id) {
   });
 }
 
+function listenToAssumptions() {
+  byId('assumption-fields').addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const { field: id, direction } = button.dataset;
+    const value = stepValue(FIELDS[id], store.values[id], Number(direction));
+    if (value === store.values[id]) return;
+    store.edit(id, value, `${id}-step`);
+    byId(id).value = showValue(FIELDS[id], value);
+    showError(id, '');
+    update();
+    store.save();
+  });
+  byId('reset-assumptions').addEventListener('click', () => {
+    store.remember();
+    for (const { id } of ASSUMPTIONS) store.clear(id);
+    refresh();
+  });
+  byId('change-assumptions').addEventListener('click', () => {
+    const behavior = prefersLessMotion() ? 'auto' : 'smooth';
+    byId('assumptions').scrollIntoView({ behavior });
+    byId('assumptions-title').focus({ preventScroll: true });
+  });
+}
+
 function tryStep({ change = {}, housePlan }) {
   store.remember();
   if (housePlan) store.choosePlan(housePlan);
@@ -232,6 +265,7 @@ function start() {
   listenToSlider('spend');
   listenToPlanButtons('plan-switch');
   listenToPlanButtons('plan-cards');
+  listenToAssumptions();
   listenToButtons();
   watchAnswer();
   store.load();

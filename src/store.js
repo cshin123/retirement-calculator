@@ -72,6 +72,7 @@ export class Store {
   /** Goes back to a guess for a box. */
   clear(id) {
     delete this.#state.t[id];
+    this.#state.v[id] = EXAMPLE_VALUES[id];
   }
 
   /** Sets a worked-out value for a box the person hasn't filled in. */

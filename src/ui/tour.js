@@ -24,7 +24,7 @@ export const TIPS = [
   {
     targets: ['controls'],
     title: 'Try a “what if”',
-    text: 'Drag a slider or switch the house plan. The answer changes as you go.',
+    text: 'Drag a slider or switch the house plan. The answer changes as you go. The assumptions are just below, and you can change those too.',
   },
   {
     targets: ['steps'],

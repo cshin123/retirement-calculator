@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { EXAMPLE_VALUES, FIELDS, isValid, parseNumber, showValue } from '../src/fields.js';
+import {
+  ASSUMPTIONS,
+  EXAMPLE_VALUES,
+  FIELDS,
+  isValid,
+  parseNumber,
+  showValue,
+  stepValue,
+} from '../src/fields.js';
 import { Store } from '../src/store.js';
 import { memoryStorage } from './support/household.js';
 
@@ -26,6 +34,17 @@ describe('fields', () => {
     assert.equal(isValid(FIELDS.spend, NaN), false);
     assert.equal(isValid(FIELDS.status, 'x'), false);
     assert.equal(isValid(FIELDS.status, 'm'), true);
+  });
+
+  it('step up and down, stopping at the limits', () => {
+    assert.equal(stepValue(FIELDS.pre, 6, 1), 6.5);
+    assert.equal(stepValue(FIELDS.infl, 2.3, -1), 1.8);
+    assert.equal(stepValue(FIELDS.pre, 11.8, 1), 12);
+    assert.equal(stepValue(FIELDS.end, 70, -1), 70);
+  });
+
+  it('let every assumption be stepped', () => {
+    for (const field of ASSUMPTIONS) assert.ok(field.step > 0, field.id);
   });
 
   it('show money with commas', () => {
@@ -59,6 +78,14 @@ describe('Store', () => {
     store.edit('spend', 5_000);
     store.undo();
     assert.equal(store.values.spend, 4_000);
+  });
+
+  it('puts the original value back when a box is cleared', () => {
+    const store = new Store();
+    store.fill('pre', 9);
+    store.clear('pre');
+    assert.equal(store.values.pre, EXAMPLE_VALUES.pre);
+    assert.equal(store.isFilledIn('pre'), false);
   });
 
   it('can undo starting over', () => {
