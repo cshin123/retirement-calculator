@@ -3,6 +3,8 @@ import { leavePicture, prepareFonts, takePicture } from './picture.js';
 
 /** A slow phone gets the sunset instead of a wait. */
 const PICTURE_WAIT_MS = 1_400;
+/** How long the chest takes to open and fill the page with light. */
+const CHEST_MS = 1_250;
 
 const WIPE = { duration: 620, easing: 'cubic-bezier(0.6, 0, 0.3, 1)', fill: 'forwards' };
 
@@ -38,7 +40,7 @@ const inTime = (work) =>
   ]);
 
 /**
- * Opens the 3D version with a picture of this page, which gets pulled into the scene there. If
+ * Opens the chest, then the 3D version with a picture of this page, which gets pulled into the scene there. If
  * the browser can't take one, it fills the screen with sunset from the button instead, and the 3D
  * version starts on the same sunset.
  */
@@ -53,15 +55,21 @@ export function listenToOpen3d() {
     event.preventDefault();
     if (isLeaving) return;
     isLeaving = true;
+    // Everything about the open chest is a transition, so the picture shows it open already.
+    link.classList.add('is-open');
+    const opened = new Promise((resolve) => {
+      setTimeout(resolve, CHEST_MS);
+    });
     inTime(leavePicture()).then(
-      () => window.location.assign(link.href),
-      () => fillWithSunset(link, wipe),
+      () => opened.then(() => window.location.assign(link.href)),
+      () => opened.then(() => fillWithSunset(link, wipe)),
     );
   });
   // Coming back with the Back button shows the page as it was left, sunset and all.
   window.addEventListener('pageshow', () => {
     for (const animation of wipe.getAnimations()) animation.cancel();
     wipe.hidden = true;
+    link.classList.remove('is-open');
     isLeaving = false;
   });
 }
