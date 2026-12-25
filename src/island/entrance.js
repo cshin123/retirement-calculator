@@ -34,7 +34,8 @@ export class Entrance {
   #storage;
   #onEnd;
   #timer = 0;
-  #isWelcomeDue = false;
+  /** The sounds still to come on the flight, and when. */
+  #cues = [];
   /** 'gate', 'flight', or null once the controls are back. */
   #stage = null;
 
@@ -49,10 +50,7 @@ export class Entrance {
       this.#player.turnOff();
       this.#openGate();
     });
-    byId('entrance').addEventListener('click', ({ target }) => {
-      // The tap that opens the gate shouldn't also rush through it.
-      if (this.#stage === 'flight' && !target.closest('#enter-choices')) this.#hurry();
-    });
+    byId('skip-entrance').addEventListener('click', () => this.#skip());
     window.addEventListener('keydown', ({ key }) => {
       if (key === 'Escape') this.#skip();
     });
@@ -92,7 +90,9 @@ export class Entrance {
 
   /** Call on every frame. Brings the controls back when the flight is nearly done. */
   update() {
-    if (this.#isWelcomeDue && this.#world.arrivalSeconds > ARRIVAL.welcome) this.#welcome();
+    while (this.#cues.length && this.#world.arrivalSeconds > this.#cues[0].at) {
+      this.#cues.shift().play();
+    }
     if (this.#stage === 'flight' && !this.#world.isArriving) {
       this.#show(null);
       document.documentElement.classList.remove('from-page');
@@ -101,7 +101,6 @@ export class Entrance {
   }
 
   #welcome() {
-    this.#isWelcomeDue = false;
     this.#player.sayWelcome();
     document.body.classList.add('welcoming');
   }
@@ -115,21 +114,21 @@ export class Entrance {
     if (this.#stage !== 'gate') return;
     clearTimeout(this.#timer);
     rememberEntering(this.#storage);
-    this.#isWelcomeDue = true;
+    this.#cues = [
+      { at: ARRIVAL.fanfare, play: () => this.#player.playFanfare() },
+      { at: ARRIVAL.welcome, play: () => this.#welcome() },
+    ];
     this.#world.openGate();
     this.#player.swell();
     this.#show('flight');
   }
 
-  #hurry() {
-    this.#isWelcomeDue = false;
-    this.#world.hurry();
-  }
-
   #skip() {
     if (!this.isPlaying) return;
     this.#openGate();
-    this.#hurry();
+    this.#cues = [];
+    this.#player.stopFanfare();
+    this.#world.skipArrival();
   }
 
   #show(stage) {

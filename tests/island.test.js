@@ -1,14 +1,21 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { comparePlans, RISKS, risksFor } from '../src/analysis.js';
-import { ARRIVAL, cameraOnArrival, GATE_BEHIND } from '../src/island/arrival.js';
+import {
+  ARRIVAL,
+  cameraOnArrival,
+  cameraOnShortArrival,
+  GATE_BEHIND,
+  risenBy,
+  SHORT_ARRIVAL,
+} from '../src/island/arrival.js';
 import { cardFor } from '../src/island/cards.js';
 import { hasEntered } from '../src/island/entrance.js';
 import { FIRST_LOOKS, loadLooks, randomizeLook, saveLooks } from '../src/island/looks.js';
 import { analyzeMoving, milestones, planOnIsland } from '../src/island/plans.js';
 import { track } from '../src/island/math.js';
 import { loadTune, saveTune } from '../src/island/player.js';
-import { pitch, TUNES } from '../src/island/tunes.js';
+import { FANFARE, pitch, TUNES } from '../src/island/tunes.js';
 import { walkInWords } from '../src/island/walk.js';
 import { waysToAdjust } from '../src/suggestions.js';
 import { analyzeWith, memoryStorage } from './support/household.js';
@@ -191,21 +198,51 @@ describe('the way in', () => {
     let time = 0;
     while (cameraAt(time).distance > gate) time += 0.05;
     const [, doorsAreOpen] = ARRIVAL.doorsOpen;
-    assert.ok(time > doorsAreOpen - 0.4 && time < ARRIVAL.islandRises, `passes at ${time}`);
+    assert.ok(time > doorsAreOpen - 0.4 && time < ARRIVAL.cuts[0], `passes at ${time}`);
     assert.equal(Math.abs(cameraAt(time).turn), 0);
     assert.ok(cameraAt(time).height < 14);
   });
 
   it('ends where the usual camera takes over', () => {
-    const { distance, turn } = cameraAt(ARRIVAL.end);
-    assert.equal(distance, home);
-    assert.equal(Math.abs(turn), 0);
+    // The usual camera fades in while this one settles, so only the direction has to match.
+    for (const { turn } of [cameraAt(ARRIVAL.end), cameraOnShortArrival(SHORT_ARRIVAL.end, home)]) {
+      assert.ok(Math.abs(Math.sin(turn)) < 1e-9);
+    }
   });
 
-  it('moves without jumps', () => {
-    for (let time = 0; time < ARRIVAL.end; time += 0.05) {
-      assert.ok(Math.abs(cameraAt(time + 0.05).distance - cameraAt(time).distance) < 10);
+  it('moves without jumps, apart from the two cuts', () => {
+    const step = 0.05;
+    for (let time = 0; time < ARRIVAL.end; time += step) {
+      if (ARRIVAL.cuts.some((cut) => time < cut && time + step >= cut)) continue;
+      const [before, after] = [cameraAt(time), cameraAt(time + step)];
+      assert.ok(Math.abs(after.distance - before.distance) < 10);
+      assert.ok(Math.abs(after.height - before.height) < 1);
+      assert.ok(Math.abs(after.turn - before.turn) < 0.03);
     }
+  });
+
+  it('goes all the way around the island once, slowly', () => {
+    const [from, to] = ARRIVAL.turns;
+    assert.equal(cameraAt(from).turn, 0);
+    assert.ok(Math.abs(cameraAt((from + to) / 2).turn - Math.PI) < 1e-9);
+    assert.ok(Math.abs(cameraAt(to).turn - Math.PI * 2) < 1e-9);
+    assert.ok(to - from >= 18);
+  });
+
+  it('has the island fully risen before the welcome', () => {
+    assert.equal(risenBy(ARRIVAL.islandRises, ARRIVAL), 0);
+    assert.equal(risenBy(ARRIVAL.welcome, ARRIVAL), 1);
+    assert.equal(risenBy(SHORT_ARRIVAL.settles[1], SHORT_ARRIVAL), 1);
+  });
+
+  it('cuts on the big chords of the fanfare, and speaks once it is over', () => {
+    const beat = 60 / FANFARE.bpm;
+    const firstChord = ARRIVAL.fanfare + FANFARE.pickup * beat;
+    const chords = FANFARE.horns.map(([at]) => firstChord + at * beat);
+    for (const cut of ARRIVAL.cuts) {
+      assert.ok(chords.some((time) => Math.abs(time - cut) < 0.1));
+    }
+    assert.ok(ARRIVAL.welcome > firstChord + 12 * beat);
   });
 
   it('is short only for people who have been before', () => {

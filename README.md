@@ -16,7 +16,7 @@ How soon can you retire, and will the money last? This calculator for U.S. house
 - Compares keeping the house, buying smaller, and selling to rent, including the tax on the sale.
 - Shows four quick tips on a first visit, and again from "How to use this".
 - Works out what would get you there sooner: spending less, saving more, part-time work, or selling.
-- Draws the same plan as a 3D island you can turn, zoom and walk along. Its mountain is your savings at each age, and storms show what could go wrong. The page you came from gets pulled through a gate in the sea, a voice welcomes you, and music plays unless it's turned off.
+- Draws the same plan as a 3D island you can turn, zoom and walk along. Its mountain is your savings at each age, and storms show what could go wrong. The page you came from gets pulled through a gate in the sea. A fanfare plays while the island rises, the camera goes once around it, and a voice welcomes you. The sound follows the music setting, and Skip goes straight to the controls.
 - Works for any adult age, single or married, with or without a house, a 401(k) or a Roth.
 
 The numbers that show at first are made up. What you type is saved only in your own browser. The pages have no analytics, and the only outside request they make is for fonts from Google Fonts.

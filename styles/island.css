@@ -1071,7 +1071,7 @@ a {
 
 #welcome {
   position: absolute;
-  inset: 16vh 20px auto;
+  inset: 11vh 20px auto;
   margin: 0 auto;
   opacity: 0;
   font: 600 clamp(34px, 9.4vw, 72px)/1.05 var(--display);

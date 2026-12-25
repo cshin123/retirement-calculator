@@ -1,5 +1,12 @@
 import * as T from '../../vendor/three-0.160.0/three.module.min.js';
-import { ARRIVAL, cameraOnArrival, GATE_BEHIND, SHORT_ARRIVAL_START } from './arrival.js';
+import {
+  ARRIVAL,
+  cameraOnArrival,
+  cameraOnShortArrival,
+  GATE_BEHIND,
+  risenBy,
+  SHORT_ARRIVAL,
+} from './arrival.js';
 import { createGate } from './gate.js';
 import { makeHiker, makePet } from './hiker.js';
 import { centerZ, clamp, fbm, mix, noise, ridged, seeded, smooth } from './math.js';
@@ -1294,12 +1301,12 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
   scene.add(gate.group, sheet.mesh);
   /** Seconds since the gate started to open, or 0 while it waits. Null once inside. */
   let arrival = null,
+    timing = ARRIVAL,
     isGateWaiting = false,
-    arrivalSpeed = 1,
     wantsFireworks = false,
     needsShadowsAtHome = false;
-  /** Deep enough to hide the flag on the highest peak. */
-  const SUNKEN = -66;
+  /** How far down the island starts, which is just enough to hide the flag. */
+  let sunkenBy = 66;
   const shadowsAtHome = new T.Matrix4();
   const spray = Array.from({ length: 8 }, (_, i) => {
     const mist = new T.Sprite(
@@ -1318,13 +1325,14 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
    *   scene first.
    */
   function startArrival({ isShort, page }) {
-    arrival = isShort ? SHORT_ARRIVAL_START : 0;
+    arrival = 0;
+    timing = isShort ? SHORT_ARRIVAL : ARRIVAL;
     isGateWaiting = !isShort;
-    arrivalSpeed = isShort ? 1.2 : 1;
     wantsFireworks = !isShort && plan.shortAge === null;
     if (page) sheet.show(page);
     morph = homePop = 1;
     finishMorph();
+    sunkenBy = Math.max(40, morphTo.haveY + 14, morphTo.needY + 14);
     glide = userAngle = userTilt = 0;
     userZoom = 1;
     fire.visible = false;
@@ -1335,22 +1343,19 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
   }
 
   function moveArrival(dt) {
-    if (!isGateWaiting && !sheet.isShowing) arrival += dt * arrivalSpeed;
-    if (wantsFireworks && arrival > ARRIVAL.fireworks) {
+    if (!isGateWaiting && !sheet.isShowing) arrival += dt;
+    if (wantsFireworks && arrival > timing.fireworks) {
       wantsFireworks = false;
       api.celebrate();
     }
-    if (arrival >= ARRIVAL.end) {
+    if (arrival >= timing.end) {
       arrival = null;
       intro = 1;
       shadowDirty = true;
       if (small) resizeBuffer();
     }
-    const risen =
-      arrival === null
-        ? 1
-        : smooth(ARRIVAL.islandRises, ARRIVAL.islandRises + ARRIVAL.riseSeconds, arrival);
-    isle.position.y = shared.uLift.value = SUNKEN * (1 - risen);
+    const risen = arrival === null ? 1 : risenBy(arrival, timing);
+    isle.position.y = shared.uLift.value = -sunkenBy * (1 - risen);
     isle.visible = risen > 0;
     for (const mist of spray) {
       const { x } = mist.userData,
@@ -1361,7 +1366,7 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
       mist.material.opacity = burst * 0.5;
       mist.material.color.copy(skyNow.low);
     }
-    gate.group.visible = arrival !== null && arrival < 4.4;
+    gate.group.visible = timing === ARRIVAL && arrival !== null && arrival < 4.4;
     if (!gate.group.visible) return;
     const a = baseAngle,
       d = fitDistance + GATE_BEHIND;
@@ -1429,19 +1434,26 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
       155,
       52 / (2 * Math.tan((camera.fov * Math.PI) / 360) * (width / height)),
     );
-    const { distance, height: up, turn } = cameraOnArrival(arrival, fitDistance, approach);
+    const {
+      distance,
+      height: up,
+      turn,
+      aim,
+    } = timing === ARRIVAL
+      ? cameraOnArrival(arrival, fitDistance, approach)
+      : cameraOnShortArrival(arrival, fitDistance);
     const a = baseAngle + turn,
-      settled = smooth(...ARRIVAL.settles, arrival);
+      settled = smooth(...timing.settles, arrival);
     const bob = Math.sin(time * 0.9) * 0.35 * (1 - settled),
       rumble =
-        smooth(ARRIVAL.islandRises, ARRIVAL.islandRises + 0.4, arrival) *
-        (1 - smooth(5, 6, arrival)) *
-        0.22;
+        smooth(timing.islandRises, timing.islandRises + 0.4, arrival) *
+        (1 - smooth(0.2, 0.9, (arrival - timing.islandRises) / timing.riseSeconds)) *
+        0.18;
     eye.set(HOME.x - Math.sin(a) * distance, up + bob, HOME.z + Math.cos(a) * distance);
     eye.y += Math.sin(time * 47) * rumble;
     eye.x += Math.sin(time * 39) * rumble;
     eye.lerp(eyeGoal, settled);
-    look.copy(HOME).setY(mix(HOME.y + 16, HOME.y + 4, smooth(1, 4, arrival)));
+    look.copy(HOME).setY(aim);
     look.lerp(lookGoal, settled);
     offset[0] = offX * settled;
     offset[1] = offY * settled;
@@ -1720,7 +1732,7 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
 
   function chooseSky() {
     if (arrival !== null) {
-      const dawn = smooth(...ARRIVAL.sunrise, arrival);
+      const dawn = smooth(...timing.sunrise, arrival);
       blendSky(skyGoal, SKIES.night, SKIES.hero, dawn);
       sunGoal.set(0.72, mix(-0.06, 0.17, dawn), -0.66);
       lightFrom.set(0.66, 0.55, 0.42);
@@ -2057,7 +2069,7 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
   }
   function resizeBuffer() {
     renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, dprCap, small && arrival !== null ? 1.2 : 2),
+      Math.min(window.devicePixelRatio || 1, dprCap, small && arrival !== null ? 1.4 : 2),
     );
     renderer.setSize(width, height, false);
     lampUniforms.uScale.value =
@@ -2108,10 +2120,10 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     openGate() {
       isGateWaiting = false;
     },
-    /** Rushes through the rest of the way in. */
-    hurry() {
+    /** Cuts to the end of the way in, as the camera settles. */
+    skipArrival() {
       isGateWaiting = false;
-      arrivalSpeed = 9;
+      arrival = Math.max(arrival, timing.controlsReturn - 1);
       wantsFireworks = false;
     },
     /** Seconds since the gate started to open, or null once inside. */
@@ -2120,7 +2132,7 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     },
     /** True until the way in is far enough along to bring back the controls. */
     get isArriving() {
-      return arrival !== null && arrival < ARRIVAL.controlsReturn;
+      return arrival !== null && arrival < timing.controlsReturn;
     },
     celebrate() {
       if (still) return;
