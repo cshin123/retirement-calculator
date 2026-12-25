@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import { FIELDS } from '../src/fields.js';
 import { QUESTIONS } from '../src/ui/guide.js';
 import { placeCard, Tour, TIPS } from '../src/ui/tour.js';
+import { LOADED_AHEAD } from '../src/ui/wipe.js';
 import { memoryStorage } from './support/household.js';
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -88,7 +89,12 @@ describe('page', () => {
 
   it('leaves the heavy 3D code to the 3D page', async () => {
     const code = (await Promise.all(PAGES[0].files.map((file) => read(`src/${file}`)))).join('\n');
-    assert.doesNotMatch(html + code, /vendor|island\//);
+    assert.doesNotMatch(html, /vendor|island\//);
+    assert.doesNotMatch(code, /(import|from)\s*\(?\s*['"][^'"]*(vendor|island\/)/);
+  });
+
+  it('only loads files ahead that the 3D page has', async () => {
+    for (const file of LOADED_AHEAD) assert.ok(await read(`3d/${file}`), file);
   });
 
   it('asks only about boxes that exist', () => {

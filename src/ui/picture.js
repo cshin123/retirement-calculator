@@ -3,6 +3,7 @@
    fonts along. */
 
 const STORAGE_KEY = 'page-picture';
+const LIGHT_KEY = 'page-light';
 const MAX_SCALE = 1.5;
 const LATIN = /U\+0000-00FF/i;
 
@@ -24,8 +25,7 @@ export async function fontsWithin(css, load) {
   return parts.join('\n');
 }
 
-async function asDataUrl(url) {
-  const blob = await (await fetch(url)).blob();
+function readAsDataUrl(blob) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
@@ -33,6 +33,8 @@ async function asDataUrl(url) {
     reader.readAsDataURL(blob);
   });
 }
+
+const asDataUrl = async (url) => readAsDataUrl(await (await fetch(url)).blob());
 
 let fonts;
 /** Gets the fonts ready ahead of time. The browser already has them, so this is quick. */
@@ -50,8 +52,12 @@ const pageStyles = () =>
     .flatMap(({ cssRules }) => [...cssRules].map(({ cssText }) => cssText))
     .join('\n');
 
-/** A copy of what's on the screen, without the parts below it. */
-function copyOfPage() {
+/**
+ * A copy of what's on the screen, without the parts below it.
+ *
+ * @param {(copy: HTMLElement) => void} change Makes it look different from the page itself.
+ */
+function copyOfPage(change) {
   const main = document.querySelector('main');
   const copy = main.cloneNode(true);
   const isBelow = [...main.children].map(
@@ -63,26 +69,33 @@ function copyOfPage() {
   copy.querySelectorAll('input').forEach((box, index) => {
     box.setAttribute('value', boxes[index].value);
   });
+  change(copy);
   copy.style.marginTop = `${-window.scrollY}px`;
   return new XMLSerializer().serializeToString(copy);
 }
 
-function pageAsSvg(fontStyles, { width, height }) {
+function pageAsSvg(fontStyles, { width, height }, change) {
   const theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   const styles = `${fontStyles}\n${pageStyles()}`.replaceAll(']]>', '');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" data-theme="${theme}">
     <foreignObject width="100%" height="100%">
       <body xmlns="http://www.w3.org/1999/xhtml">
-        <style><![CDATA[${styles}]]></style>${copyOfPage()}
+        <style><![CDATA[${styles}]]></style>${copyOfPage(change)}
       </body>
     </foreignObject>
   </svg>`;
 }
 
-/** Takes the picture and leaves it for the 3D version. Throws if the browser can't. */
-export async function leavePicture() {
+/**
+ * Takes the picture. It's slow enough for a phone to notice, so do it while nothing is moving.
+ * Throws if the browser can't.
+ *
+ * @param {(copy: HTMLElement) => void} change
+ * @returns {Promise<string>} An address to pass to `leavePicture`.
+ */
+export async function drawPicture(change) {
   const size = { width: window.innerWidth, height: window.innerHeight };
-  const svg = pageAsSvg(await prepareFonts(), size);
+  const svg = pageAsSvg(await prepareFonts(), size, change);
   const image = new Image();
   image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   await image.decode();
@@ -91,7 +104,23 @@ export async function leavePicture() {
   canvas.width = Math.round(size.width * scale);
   canvas.height = Math.round(size.height * scale);
   canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-  window.sessionStorage.setItem(STORAGE_KEY, canvas.toDataURL('image/jpeg', 0.86));
+  // Unlike toDataURL, this packs the picture without holding up the page.
+  const blob = await new Promise((resolve) => {
+    canvas.toBlob(resolve, 'image/jpeg', 0.86);
+  });
+  return readAsDataUrl(blob);
+}
+
+/**
+ * Leaves the picture for the 3D version. Throws if there's no room.
+ *
+ * @param {string} picture
+ * @param {{x: number, y: number}} light Where the chest is, so light keeps coming from it while
+ *   the 3D version loads.
+ */
+export function leavePicture(picture, { x, y }) {
+  window.sessionStorage.setItem(LIGHT_KEY, `${Math.round(x)} ${Math.round(y)}`);
+  window.sessionStorage.setItem(STORAGE_KEY, picture);
 }
 
 /** The picture that was left, if there is one. It's used once. */

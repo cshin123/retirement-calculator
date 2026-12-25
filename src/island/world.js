@@ -335,6 +335,8 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
   const mirror = new T.WebGLRenderTarget(small ? 420 : 720, small ? 420 : 720, { samples: 0 });
   const mirrorCamera = new T.PerspectiveCamera();
   const mirrorMatrix = new T.Matrix4();
+  /** Things a phone leaves out of the reflection. */
+  const tiny = [];
   const cut = new T.Plane(new T.Vector3(0, 1, 0), 0.05);
   const seaUniforms = {
     ...shared,
@@ -934,6 +936,7 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     m.receiveShadow = true;
     isle.add(m);
   }
+  tiny.push(posts, heads, roofs, rocks, flowers, walkers, signs);
   const spin4 = new T.Quaternion(),
     skyward = new T.Vector3(0, 1, 0),
     at3 = new T.Vector3(),
@@ -1805,6 +1808,9 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
       .multiply(mirrorCamera.matrixWorldInverse);
     const isRaining = rain.visible,
       hasSheet = sheet.mesh.visible;
+    // Too small to miss in a phone's reflection. Shadows are drawn along with it, and need them.
+    const left = small && !renderer.shadowMap.needsUpdate ? tiny.filter((m) => m.visible) : [];
+    for (const m of left) m.visible = false;
     sea.visible = rain.visible = sheet.mesh.visible = false;
     sky.position.copy(mirrorCamera.position);
     renderer.clippingPlanes = [cut];
@@ -1815,6 +1821,7 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     sea.visible = true;
     rain.visible = isRaining;
     sheet.mesh.visible = hasSheet;
+    for (const m of left) m.visible = true;
   }
 
   function step(dt) {
@@ -2074,8 +2081,9 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
       renderer.shadowMap.needsUpdate = true;
       shadowDirty = false;
     }
-    // A phone can redraw the reflection every other frame.
-    if (level < 2 && (!small || frames % 2 === 0)) drawMirror();
+    // A phone can redraw the reflection every other frame. On the way in, that would make every
+    // other frame late.
+    if (level < 2 && (!small || arrival !== null || frames % 2 === 0)) drawMirror();
     seaUniforms.uUseMirror.value = level < 2 ? 1 : 0;
     sky.position.copy(camera.position);
     renderer.render(scene, camera);
@@ -2093,10 +2101,18 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     dprCap = [2, 1.3, 1.1, 0.85][level];
     resizeBuffer();
   }
+  let bufferSize = '';
   function resizeBuffer() {
-    renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, dprCap, small && arrival !== null ? 1.25 : 2),
+    const ratio = Math.min(
+      window.devicePixelRatio || 1,
+      dprCap,
+      small && arrival !== null ? 1.25 : 2,
     );
+    // Setting it again would stop everything for a moment, even at the same size.
+    const size = [width, height, ratio].join();
+    if (size === bufferSize) return;
+    bufferSize = size;
+    renderer.setPixelRatio(ratio);
     renderer.setSize(width, height, false);
     lampUniforms.uScale.value =
       (renderer.getPixelRatio() * height) / (2 * Math.tan((camera.fov * Math.PI) / 360));

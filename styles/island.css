@@ -1120,16 +1120,30 @@ a {
 }
 /* Coming from the main page, a picture of it stays up until the island is ready. */
 .from-page #loading {
+  overflow: hidden;
   background: var(--page) 0 0/100% 100%;
   place-content: end center;
   padding-bottom: 9vh;
 }
-.from-page #loading::before {
+/* Rings of light from the chest. They only move and fade, which keeps going while the page is
+   busy building the island. */
+.from-page #loading::before,
+.from-page #loading::after {
   content: '';
   position: absolute;
-  inset: 0;
-  background: radial-gradient(circle at 50% 58%, #ff9b45e6, #ff9b4500 58%);
-  animation: glow 1.1s ease-in-out infinite alternate;
+  top: var(--light-y, 58%);
+  left: var(--light-x, 50%);
+  width: 300px;
+  height: 300px;
+  margin: -150px 0 0 -150px;
+  border-radius: 50%;
+  background: radial-gradient(#fff3c400 34%, #fff8e0d9 54%, #ffc861a6 61%, #ffb04a00 70%);
+  opacity: 0;
+  animation: ring 2s linear infinite;
+  will-change: transform, opacity;
+}
+.from-page #loading::after {
+  animation-delay: 1s;
 }
 .from-page #loading-text {
   position: relative;
@@ -1141,12 +1155,17 @@ a {
 .from-page #loading.done {
   transition: none;
 }
-@keyframes glow {
-  from {
-    opacity: 0.05;
+@keyframes ring {
+  0% {
+    opacity: 0;
+    transform: scale(0.2);
   }
-  to {
-    opacity: 0.6;
+  15% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(5.5);
   }
 }
 
