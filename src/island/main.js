@@ -20,7 +20,7 @@ import { createScreenKeeper } from './awake.js';
 import { cardFor } from './cards.js';
 import { fillTrack, listenToDials } from './dials.js';
 import { Editor } from './editor.js';
-import { Entrance } from './entrance.js';
+import { Entrance, hasEntered } from './entrance.js';
 import { buildForm, makeBoxesEasyToFill, readBox, syncForm } from './form.js';
 import { createLabels } from './labels.js';
 import { pickHtml, tappedValue } from './pick.js';
@@ -862,6 +862,8 @@ async function startDrawing() {
 }
 
 function showWithoutIsland() {
+  // There's no gate to wait at.
+  player.stopFanfare();
   document.documentElement.classList.remove('from-page');
   byId('loading').textContent = 'This browser can’t draw 3D. The numbers still work.';
   byId('loading').classList.add('failed');
@@ -872,6 +874,9 @@ function showWithoutIsland() {
 function start() {
   buildForm();
   player = createPlayer(browserStorage());
+  // The gate has only the sea and a hum, so the tune shouldn't start while the island loads.
+  const isFromPage = document.documentElement.classList.contains('from-page');
+  if (!isStill && (isFromPage || !hasEntered(browserStorage()))) player.waitAtGate();
   store.load();
   world = makeWorld();
   if (world) startIsland();
