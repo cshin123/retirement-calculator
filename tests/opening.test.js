@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { fontsWithin } from '../src/ui/picture.js';
 import { growingCircle } from '../src/ui/wipe.js';
 import { memoryStorage } from './support/household.js';
 
@@ -51,6 +52,27 @@ describe('the opening', () => {
       },
     };
     assert.equal(wouldPlay({ storage }), false);
+  });
+});
+
+describe('fontsWithin', () => {
+  const face = (weight, url, range) =>
+    `@font-face { font-weight: ${weight}; src: url(${url}) format('woff2'); unicode-range: ${range}; }`;
+
+  it('puts the fonts the page needs inside the styles, and loads each file once', async () => {
+    const css = [
+      face(400, 'https://fonts.test/a.woff2', 'U+0000-00FF, U+0131'),
+      face(600, 'https://fonts.test/a.woff2', 'U+0000-00FF'),
+      face(400, 'https://fonts.test/greek.woff2', 'U+0370-03FF'),
+    ].join('\n');
+    const loaded = [];
+    const styles = await fontsWithin(css, async (url) => {
+      loaded.push(url);
+      return 'data:font/woff2;base64,AAAA';
+    });
+    assert.deepEqual(loaded, ['https://fonts.test/a.woff2']);
+    assert.equal(styles.match(/@font-face/g).length, 2);
+    assert.doesNotMatch(styles, /https:/);
   });
 });
 

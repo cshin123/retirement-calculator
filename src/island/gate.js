@@ -94,25 +94,24 @@ export function createGate(glow) {
   }
 
   const lanterns = [-1, 1].map((side) => glow('#ffb84d', 9, side * 9.9, 13, 6.4));
-  const light = new T.PointLight('#ffb45e', 0, 90, 1.1);
-  light.position.set(0, 12, 16);
   // Daylight waiting on the other side.
   const dawn = glow('#ffd9a0', 1, 0, 11, -6);
-  group.add(...lanterns, light, dawn);
+  group.add(...lanterns, dawn);
 
   return {
     group,
     /**
      * @param {number} open From 0, shut, to 1, wide open.
      * @param {number} time For the flicker of the lanterns.
+     * @returns {number} How brightly the lanterns light the stone.
      */
     update(open, time) {
       for (const { hinge, side } of doors) hinge.rotation.y = side * -1.75 * open;
       const flicker = 1 + 0.08 * Math.sin(time * 9) + 0.05 * Math.sin(time * 23);
       for (const lantern of lanterns) lantern.scale.setScalar(mix(8, 13, open) * flicker);
-      light.intensity = mix(70, 190, open) * flicker;
       dawn.scale.setScalar(mix(2, 62, open));
       dawn.material.opacity = mix(0.25, 0.75, open);
+      return mix(70, 190, open) * flicker;
     },
   };
 }

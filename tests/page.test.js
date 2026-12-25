@@ -22,6 +22,7 @@ const PAGES = [
       'ui/guide.js',
       'ui/hill.js',
       'ui/opening.js',
+      'ui/picture.js',
       'ui/render.js',
       'ui/tour.js',
       'ui/wipe.js',

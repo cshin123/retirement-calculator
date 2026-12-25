@@ -10,6 +10,7 @@ const OFF = { name: 'Off', about: 'No sound' };
 const STORAGE_KEY = 'island-tune';
 /** A browser that allows sound straight away does so within this long. */
 const ALLOWED_WITHIN_MS = 500;
+const WELCOME_URL = new URL('../../assets/welcome.mp3', import.meta.url);
 const FIRST_TUNE = 'sunset';
 /** The taps and keys after which browsers allow sound. */
 const ALLOWING_EVENTS = ['pointerup', 'click', 'keydown'];
@@ -38,7 +39,7 @@ export function saveTune(storage, id) {
  * sound is worked out on the device, so there's nothing to download.
  *
  * @param {Storage|undefined} storage
- * @returns {{setStorm: (isOn: boolean) => void, needsTap: () => Promise<boolean>, turnOff: () => void, swell: () => void}}
+ * @returns {{setStorm: (isOn: boolean) => void, needsTap: () => Promise<boolean>, turnOff: () => void, swell: () => void, sayWelcome: () => void}}
  *   `needsTap` tells whether the browser is holding the music back until a tap.
  */
 export function createPlayer(storage) {
@@ -47,7 +48,17 @@ export function createPlayer(storage) {
   let speaker = null;
   let isStormy = false;
   let isOff = false;
-  if (!Sound) return { setStorm() {}, needsTap: async () => false, turnOff() {}, swell() {} };
+  /** True once something has played, so the browser has allowed sound. */
+  let hasBegun = false;
+  let welcome = null;
+  if (!Sound)
+    return {
+      setStorm() {},
+      needsTap: async () => false,
+      turnOff() {},
+      swell() {},
+      sayWelcome() {},
+    };
 
   const button = byId('music');
   const dialog = byId('tunes');
@@ -70,7 +81,8 @@ export function createPlayer(storage) {
       .join('');
   }
 
-  function start() {
+  /** Builds the instruments. It takes a moment, so it's done while the page loads. */
+  function tuneUp() {
     speaker ??= new Sound();
     music = createMusic(speaker);
     if (isStormy) music.storm(true);
@@ -78,8 +90,9 @@ export function createPlayer(storage) {
 
   function play(id) {
     try {
-      if (id && !music) start();
+      if (id && !music) tuneUp();
       if (id) speaker.resume();
+      if (id) hasBegun = true;
       music?.play(id);
       if (music && !id) {
         setTimeout(() => {
@@ -96,7 +109,7 @@ export function createPlayer(storage) {
   /** Plays as soon as the browser allows sound, which is often not until the first tap. */
   function playWhenAllowed(id) {
     try {
-      speaker = new Sound();
+      tuneUp();
     } catch {
       button.hidden = true;
       return;
@@ -106,7 +119,7 @@ export function createPlayer(storage) {
     const begin = () => {
       if (speaker.state !== 'running' || signal.aborted) return;
       controller.abort();
-      if (!music && !isOff) play(id);
+      if (!hasBegun && !isOff) play(id);
       if (document.hidden) speaker.suspend();
     };
     const allow = () => speaker.resume().then(begin, () => {});
@@ -116,10 +129,23 @@ export function createPlayer(storage) {
     allow();
   }
 
+  /** The narrator's welcome. Without it, the words on the screen still say it. */
+  async function loadWelcome() {
+    try {
+      const response = await fetch(WELCOME_URL);
+      if (response.ok) welcome = await speaker.decodeAudioData(await response.arrayBuffer());
+    } catch {
+      // It didn't load, or the browser can't play it.
+    }
+  }
+
   button.hidden = false;
   show();
   const firstTune = loadTune(storage);
-  if (firstTune) playWhenAllowed(firstTune);
+  if (firstTune) {
+    playWhenAllowed(firstTune);
+    loadWelcome();
+  }
   button.addEventListener('click', () => dialog.showModal());
   dialog.addEventListener('click', ({ target }) => {
     if (target === dialog) dialog.close();
@@ -141,16 +167,20 @@ export function createPlayer(storage) {
 
   return {
     async needsTap() {
-      if (!speaker || music || isOff) return false;
+      if (!speaker || hasBegun || isOff) return false;
       await new Promise((resolve) => {
         setTimeout(resolve, ALLOWED_WITHIN_MS);
       });
-      return !music;
+      return !hasBegun;
     },
     turnOff() {
       isOff = true;
       saveTune(storage, '');
       play('');
+    },
+    /** Says "Welcome to Retirement Island", if the music is on. */
+    sayWelcome() {
+      if (welcome && music?.playing) music.say(welcome);
     },
     /** A deep swell under the music, for the gate opening. */
     swell() {

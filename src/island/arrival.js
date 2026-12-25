@@ -3,6 +3,8 @@ import { smooth, track } from './math.js';
 /** When things happen on the way in, in seconds after the gate starts to open. */
 export const ARRIVAL = {
   doorsOpen: [0.3, 2.9],
+  /** Out of the gate, just before the island rises. */
+  welcome: 3.1,
   islandRises: 3.3,
   riseSeconds: 2.7,
   sunrise: [2.4, 6.2],
