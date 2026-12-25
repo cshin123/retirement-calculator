@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { fontsWithin } from '../src/ui/picture.js';
-import { growingCircle } from '../src/ui/wipe.js';
+import { growingCircle, HINTS } from '../src/ui/wipe.js';
 import { memoryStorage } from './support/household.js';
 
 const check = await readFile(new URL('../src/ui/opening-check.js', import.meta.url), 'utf8');
@@ -73,6 +73,17 @@ describe('fontsWithin', () => {
     assert.deepEqual(loaded, ['https://fonts.test/a.woff2']);
     assert.equal(styles.match(/@font-face/g).length, 2);
     assert.doesNotMatch(styles, /https:/);
+  });
+});
+
+describe('the chest', () => {
+  it('says how many taps are left, and starts with what the page says', async () => {
+    const page = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+    assert.match(page, new RegExp(`id="chest-hint">${HINTS[0]}<`));
+    assert.deepEqual(
+      HINTS.map((hint) => Number.parseInt(hint.match(/\d/)?.[0] ?? 0, 10)),
+      [3, 2, 1, 0],
+    );
   });
 });
 

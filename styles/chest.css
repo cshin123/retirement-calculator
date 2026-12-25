@@ -1,5 +1,5 @@
 /* The way into the 3D version: a treasure chest with the island inside. Everything it does on
-   opening is a transition to the look under .is-open, so a picture of the page taken early
+   opening is a transition to the look after three taps, so a picture of the page taken early
    already shows it open. */
 .chest {
   position: relative;
@@ -43,6 +43,7 @@
   font-size: 15px;
   text-decoration: underline;
   text-underline-offset: 3px;
+  white-space: nowrap;
 }
 
 /* Light from the chest that spreads over the page. */
@@ -51,17 +52,37 @@
   z-index: 0;
   top: 46%;
   left: 48px;
-  width: 1500px;
-  height: 1500px;
-  margin: -750px 0 0 -750px;
+  /* Small, and stretched when it spreads, so a phone has less to keep in memory. */
+  width: 300px;
+  height: 300px;
+  margin: -150px 0 0 -150px;
   border-radius: 50%;
   background: radial-gradient(#fff8e0 0, #ffe2a0f2 9%, #ffc861b8 22%, #ffb04a59 42%, #ffb04a00 68%);
   opacity: 0;
   pointer-events: none;
-  transform: scale(0.04);
+  transform: scale(0.2);
   transition:
-    transform 0.9s cubic-bezier(0.5, 0, 0.3, 1) 0.4s,
-    opacity 0.3s 0.4s;
+    transform 0.26s ease-out,
+    opacity 0.26s;
+  will-change: transform, opacity;
+}
+
+.chest[data-taps='1'] .chest-light {
+  opacity: 0.6;
+  transform: scale(0.75);
+}
+
+.chest[data-taps='2'] .chest-light {
+  opacity: 0.95;
+  transform: scale(1.5);
+}
+
+.chest[data-taps='1'] .chest-lid {
+  transform: translateY(-3px);
+}
+
+.chest[data-taps='2'] .chest-lid {
+  transform: translateY(-8px) rotate(-2deg);
 }
 
 .chest-inside {
@@ -111,46 +132,49 @@
   transform-origin: center;
 }
 
-.chest.is-open .chest-light {
+.chest[data-taps='3'] .chest-light {
   opacity: 1;
-  transform: none;
+  transform: scale(5);
+  transition:
+    transform 0.9s cubic-bezier(0.5, 0, 0.3, 1) 0.2s,
+    opacity 0.3s 0.2s;
 }
 
-.chest.is-open .chest-inside {
+.chest[data-taps='3'] .chest-inside {
   opacity: 1;
   transform: scaleY(1.12);
 }
 
-.chest.is-open .chest-glow {
+.chest[data-taps='3'] .chest-glow {
   transform: scale(1.15, 1.7);
 }
 
-.chest.is-open .chest-island {
+.chest[data-taps='3'] .chest-island {
   transform: translateY(-10px) scale(1.12);
 }
 
-.chest.is-open .chest-rays {
+.chest[data-taps='3'] .chest-rays {
   opacity: 0.55;
   transform: none;
 }
 
-.chest.is-open .chest-lid {
+.chest[data-taps='3'] .chest-lid {
   opacity: 0;
   transform: scaleY(0.05);
 }
 
-.chest.is-open .chest-lock {
+.chest[data-taps='3'] .chest-lock {
   transform: translateY(4px) rotate(14deg);
 }
 
 /* Now and then something inside wants out. */
 @media (prefers-reduced-motion: no-preference) {
-  .chest:not(.is-open) svg {
+  .chest:not([data-taps='1'], [data-taps='2'], [data-taps='3']) svg {
     animation: chest-hop 5s 1.5s infinite;
     transform-origin: 50% 95%;
   }
 
-  .chest:not(.is-open) .chest-lid {
+  .chest:not([data-taps='1'], [data-taps='2'], [data-taps='3']) .chest-lid {
     animation: chest-peek 5s 1.5s infinite;
   }
 
@@ -168,7 +192,7 @@
 }
 
 @media (hover: hover) {
-  .chest:not(.is-open):hover .chest-lid {
+  .chest:not([data-taps='1'], [data-taps='2'], [data-taps='3']):hover .chest-lid {
     animation: none;
     transform: translateY(-7px) rotate(-3deg);
   }
