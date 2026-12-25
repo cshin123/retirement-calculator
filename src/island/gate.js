@@ -1,5 +1,5 @@
 import * as T from '../../vendor/three-0.160.0/three.module.min.js';
-import { mix, seeded } from './math.js';
+import { mix, seeded, smooth } from './math.js';
 
 const OPENING = 9; // half the width of the way through
 const TOWER_X = 13.5;
@@ -103,14 +103,16 @@ export function createGate(glow) {
     /**
      * @param {number} open From 0, shut, to 1, wide open.
      * @param {number} time For the flicker of the lanterns.
+     * @param {number} distance How far away the camera is.
      * @returns {number} How brightly the lanterns light the stone.
      */
-    update(open, time) {
+    update(open, time, distance) {
       for (const { hinge, side } of doors) hinge.rotation.y = side * -1.75 * open;
       const flicker = 1 + 0.08 * Math.sin(time * 9) + 0.05 * Math.sin(time * 23);
       for (const lantern of lanterns) lantern.scale.setScalar(mix(8, 13, open) * flicker);
       dawn.scale.setScalar(mix(2, 62, open));
-      dawn.material.opacity = mix(0.25, 0.75, open);
+      // Gone by the time the camera gets there, or it would fill the screen and then vanish.
+      dawn.material.opacity = mix(0.25, 0.75, open) * smooth(18, 85, distance);
       return mix(70, 190, open) * flicker;
     },
   };
