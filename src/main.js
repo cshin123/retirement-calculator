@@ -6,6 +6,7 @@ import { byId, onArrowKeys, prefersLessMotion } from './ui/dom.js';
 import { buildForm, showError, syncForm } from './ui/form.js';
 import { Guide } from './ui/guide.js';
 import { Hill } from './ui/hill.js';
+import { Tour } from './ui/tour.js';
 import {
   renderAmounts,
   renderAnswer,
@@ -187,6 +188,9 @@ function listenToButtons() {
   });
   byId('start-guide').addEventListener('click', () => guide.open());
   byId('open-guide').addEventListener('click', () => guide.open());
+  const tour = new Tour(browserStorage(), () => guide.open());
+  byId('open-tour').addEventListener('click', () => tour.open());
+  tour.openOnFirstVisit();
   byId('undo').addEventListener('click', () => {
     store.undo();
     refresh();

@@ -22,9 +22,12 @@
       <div class="sky" id="sky">
         <section class="band top">
           <h1>How soon can you retire, and will the money last?</h1>
+          <div class="hero-buttons">
+            <button class="button primary" id="start-guide"></button>
+            <button class="plain" id="open-tour">How to use this</button>
+          </div>
           <div class="hero" id="result" aria-live="polite">
             <div>
-              <button class="button primary" id="start-guide"></button>
               <p id="answer-label"></p>
               <p class="answer" id="answer"></p>
               <p id="answer-detail"></p>
@@ -48,7 +51,7 @@
         </div>
       </div>
       <section class="band ground" id="inputs">
-        <div class="controls">
+        <div class="controls" id="controls">
           <div>
             <div class="control-label">
               <label for="retire-slider">Retire at</label><b id="retire-slider-value"></b>
@@ -447,6 +450,21 @@
           ><button type="button" class="button" id="guide-other"></button>
         </div>
       </form>
+    </dialog>
+    <dialog id="tour" aria-labelledby="tour-title" aria-describedby="tour-text">
+      <div id="tour-spotlight"></div>
+      <div id="tour-card">
+        <div class="row">
+          <p class="small muted" id="tour-count"></p>
+          <button class="plain" id="tour-close">Skip</button>
+        </div>
+        <h2 id="tour-title"></h2>
+        <p id="tour-text"></p>
+        <div class="row">
+          <button class="button" id="tour-back">Back</button>
+          <button class="button primary" id="tour-next"></button>
+        </div>
+      </div>
     </dialog>
     <div id="summary-bar" hidden></div>
   </body>
