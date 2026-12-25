@@ -5,6 +5,11 @@ import { TUNES } from './tunes.js';
 
 /** Long enough for the last notes to fade. */
 const FADE_MS = 2_500;
+/**
+ * Seconds of sound to keep ready, so that drawing the island can't interrupt it. Browsers use far
+ * less by default, for games where a tap has to be heard at once.
+ */
+const CUSHION = 0.1;
 const OFF = { name: 'Off', about: 'No sound' };
 
 const STORAGE_KEY = 'island-tune';
@@ -95,15 +100,23 @@ export function createPlayer(storage) {
   }
 
   /** Builds the instruments. It takes a moment, so it's done while the page loads. */
-  function tuneUp() {
-    speaker ??= new Sound();
+  function tuneUp(id) {
+    speaker ??= new Sound({ latencyHint: CUSHION });
     music = createMusic(speaker);
     if (isStormy) music.storm(true);
+    music.prepare(id);
+  }
+
+  /** The cushion delays the sound a little, so the fanfare starts early to meet the picture. */
+  function playFanfareIn(leadIn) {
+    if (!music) return;
+    const delay = speaker.outputLatency || speaker.baseLatency || 0;
+    music.playFanfare(Math.max(Math.min(leadIn, 0.6), leadIn - delay));
   }
 
   function play(id) {
     try {
-      if (id && !music) tuneUp();
+      if (id && !music) tuneUp(id);
       if (id) speaker.resume();
       if (id) hasBegun = true;
       // The tap that opens the gate can also be the one that allows sound, a moment later.
@@ -111,7 +124,7 @@ export function createPlayer(storage) {
       const isFanfareNext = Boolean(id) && leadIn > 0.3;
       if (isFanfareNext) music.waitAtGate();
       music?.play(id);
-      if (isFanfareNext) music.playFanfare(leadIn);
+      if (isFanfareNext) playFanfareIn(leadIn);
       if (music && !id) {
         setTimeout(() => {
           if (!music.playing) speaker.suspend();
@@ -127,7 +140,7 @@ export function createPlayer(storage) {
   /** Plays as soon as the browser allows sound, which is often not until the first tap. */
   function playWhenAllowed(id) {
     try {
-      tuneUp();
+      tuneUp(id);
     } catch {
       button.hidden = true;
       return;
@@ -206,12 +219,13 @@ export function createPlayer(storage) {
     },
     /** Keeps the tune for later, so only the sea is heard. */
     waitAtGate() {
+      music?.prepare(music.playing || firstTune, { withFanfare: true });
       music?.waitAtGate();
     },
     /** Builds up to the first big chord over `leadIn` seconds. The tune follows it. */
     playFanfare(leadIn) {
       fanfareDue = performance.now() + leadIn * 1_000;
-      music?.playFanfare(leadIn);
+      playFanfareIn(leadIn);
     },
     stopFanfare() {
       fanfareDue = 0;
