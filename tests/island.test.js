@@ -10,12 +10,17 @@ import {
   risenBy,
   SHORT_ARRIVAL,
 } from '../src/island/arrival.js';
+import { BIRDS, flyBird, wingPose } from '../src/island/flock.js';
 import { createScreenKeeper } from '../src/island/awake.js';
 import { cardFor } from '../src/island/cards.js';
 import { hasEntered } from '../src/island/entrance.js';
 import { FIRST_LOOKS, loadLooks, randomizeLook, saveLooks } from '../src/island/looks.js';
 import { analyzeMoving, milestones, planOnIsland } from '../src/island/plans.js';
 import { track } from '../src/island/math.js';
+import { FRAME_LIMIT_MS, rememberSlow, wantsSimple } from '../src/island/look-choice.js';
+import { courseAt, sailBoat } from '../src/island/sail.js';
+import { blankSky, SKIES } from '../src/island/skies.js';
+import { FINISH_SKIES } from '../src/island/finish.js';
 import { loadTune, RECORDINGS, saveTune } from '../src/island/player.js';
 import { FANFARE, pitch, TUNES } from '../src/island/tunes.js';
 import { tourLines } from '../src/island/tour.js';
@@ -425,6 +430,110 @@ describe('tunes', () => {
         assert.ok(pitch(note) > 20, `${name}: ${note}`);
         assert.ok(beat >= 0 && beat + length <= 4, `${name}: ${note} at ${beat}`);
       }
+    }
+  });
+});
+
+describe('the birds', () => {
+  const places = { lighthouse: { x: 94, y: 6, z: 0 }, boat: { x: -30, y: 0, z: 62 } };
+  const everySecond = Array.from({ length: 240 }, (_, i) => i);
+
+  it('face the way they are going, without sliding sideways', () => {
+    for (const bird of BIRDS)
+      for (const time of everySecond) {
+        const now = flyBird(bird, time, places),
+          next = flyBird(bird, time + 0.05, places);
+        const x = next.x - now.x,
+          z = next.z - now.z;
+        const along = (Math.sin(now.heading) * x + Math.cos(now.heading) * z) / Math.hypot(x, z);
+        assert.ok(along > 0.99, `${along} at ${time} s`);
+      }
+  });
+
+  it('lean into their turns', () => {
+    for (const bird of BIRDS) {
+      const now = flyBird(bird, 5, places),
+        next = flyBird(bird, 5.1, places);
+      const turn = Math.sin(next.heading - now.heading);
+      assert.ok(turn * now.lean < 0);
+    }
+  });
+
+  it('fold their wings on the way up and open them on the way down', () => {
+    const rising = wingPose(-Math.PI / 2, 1),
+      falling = wingPose(Math.PI / 2, 1);
+    assert.ok(rising.wrist < -0.5);
+    assert.ok(falling.wrist > 0);
+    assert.deepEqual(wingPose(1, 0), wingPose(2, 0)); // gliding is still
+  });
+
+  it('never fly into each other', () => {
+    for (const time of everySecond) {
+      const spots = BIRDS.map((bird) => flyBird(bird, time, places));
+      spots.forEach((a, i) => {
+        for (const b of spots.slice(i + 1))
+          assert.ok(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) > 1.5, `at ${time} s`);
+      });
+    }
+  });
+});
+
+describe('the boat', () => {
+  it('sails one smooth loop, without jumps or sudden turns', () => {
+    for (let time = 0; time < 120; time += 0.1) {
+      const [now, next] = [courseAt(time), courseAt(time + 0.1)];
+      const moved = Math.hypot(next.x - now.x, next.z - now.z);
+      assert.ok(moved > 0.2 && moved < 0.25, `moved ${moved} at ${time}`);
+      const turned = Math.cos(next.heading - now.heading);
+      assert.ok(turned > 0.999, `turned at ${time}`);
+    }
+  });
+
+  it('points the way it goes', () => {
+    for (let time = 0; time < 120; time += 1.7) {
+      const [now, next] = [courseAt(time), courseAt(time + 0.01)];
+      const along =
+        (next.x - now.x) * Math.cos(now.heading) - (next.z - now.z) * Math.sin(now.heading);
+      assert.ok(along > 0.022);
+    }
+  });
+
+  it('stays in deep water, and rocks more in a storm', () => {
+    const times = Array.from({ length: 300 }, (_, i) => i * 0.4);
+    assert.ok(times.every((time) => courseAt(time).z > 58));
+    const roll = (storm) => Math.max(...times.map((time) => Math.abs(sailBoat(time, storm).pitch)));
+    assert.ok(roll(1) > roll(0) * 1.5);
+    assert.ok(roll(1) < 0.3);
+  });
+});
+
+describe('which look the island gets', () => {
+  const from = { storage: memoryStorage(), device: {}, search: '', now: 1e12 };
+
+  it('tries the full look first', () => {
+    assert.equal(wantsSimple(from), false);
+    assert.equal(wantsSimple({ ...from, storage: undefined }), false);
+    assert.ok(FRAME_LIMIT_MS <= 1000 / 30);
+  });
+
+  it('remembers a slow device for a week', () => {
+    const storage = memoryStorage();
+    rememberSlow(storage, from.now);
+    assert.equal(wantsSimple({ ...from, storage }), true);
+    assert.equal(wantsSimple({ ...from, storage, now: from.now + 8 * 864e5 }), false);
+    assert.equal(wantsSimple({ ...from, storage, search: '?look=full' }), false);
+  });
+
+  it('keeps it simple when saving data, on very small devices, or when asked', () => {
+    assert.equal(wantsSimple({ ...from, device: { connection: { saveData: true } } }), true);
+    assert.equal(wantsSimple({ ...from, device: { deviceMemory: 2 } }), true);
+    assert.equal(wantsSimple({ ...from, search: '?look=simple' }), true);
+  });
+
+  it('has a sky for every moment, with nothing missing', () => {
+    assert.deepEqual(Object.keys(FINISH_SKIES), Object.keys(SKIES));
+    for (const sky of Object.values(FINISH_SKIES)) {
+      for (const key of Object.keys(blankSky())) assert.ok(sky[key] !== undefined, key);
     }
   });
 });

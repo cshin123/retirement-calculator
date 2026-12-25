@@ -78,13 +78,14 @@ export const SKIES = {
   },
 };
 const COLOR_KEYS = ['top', 'low', 'sun', 'fill', 'ground', 'sea'];
-const NUMBER_KEYS = ['power', 'soft', 'stars', 'ink'];
+// The last two are only for the painted-film look.
+const NUMBER_KEYS = ['power', 'soft', 'stars', 'ink', 'photo', 'daylight'];
 export const blankSky = () => ({
   ...Object.fromEntries(COLOR_KEYS.map((k) => [k, new T.Color()])),
   ...Object.fromEntries(NUMBER_KEYS.map((k) => [k, 0])),
 });
 export const blendSky = (out, a, b, t) => {
   for (const k of COLOR_KEYS) out[k].copy(a[k]).lerp(b[k], t);
-  for (const k of NUMBER_KEYS) out[k] = mix(a[k], b[k], t);
+  for (const k of NUMBER_KEYS) out[k] = mix(a[k] ?? 0, b[k] ?? 0, t);
   return out;
 };

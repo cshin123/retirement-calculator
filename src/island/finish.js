@@ -1,6 +1,6 @@
 import * as T from '../../vendor/three-0.160.0/three.module.min.js';
 import { clamp, noise, seeded, smooth } from './math.js';
-import { blankSky, blendSky, C, SKIES } from './skies.js';
+import { C, SKIES } from './skies.js';
 
 /* The painted-film finish for the island: light from a photo of a real sunset, photo textures,
    soft shade in the corners, fuller trees, grass and surf. world.js draws the island either way,
@@ -21,16 +21,69 @@ const SKY_LIGHT = [
   [-0.263, -0.012, -0.019],
 ];
 
-export const FINISH_SKY = {
-  ...blendSky(blankSky(), SKIES.hero, SKIES.hero, 0),
-  top: C('#b9b3d6'),
-  low: C('#f3b7a0'),
-  sun: C('#ffd3a0'),
-  ground: C('#3d5470'),
-  sea: C('#0b4f66'),
-  power: 4.3,
-  soft: 0.1,
-};
+/** The same moments as SKIES. `photo` is how much of the sunset photo shows in the sky. */
+export const FINISH_SKIES = Object.fromEntries(
+  Object.entries({
+    hero: {
+      top: C('#b9b3d6'),
+      low: C('#f3b7a0'),
+      sun: C('#ffd3a0'),
+      ground: C('#3d5470'),
+      power: 4.3,
+      soft: 0.1,
+      photo: 1,
+      daylight: 1,
+    },
+    dawn: {
+      top: C('#a9b4dd'),
+      low: C('#ffc9a8'),
+      sun: C('#ffcf9e'),
+      power: 3.9,
+      soft: 0.5,
+      photo: 0.7,
+      daylight: 0.95,
+    },
+    day: {
+      top: C('#4a9ad6'),
+      low: C('#b5dcef'),
+      sun: C('#fff0d2'),
+      fill: C('#bcdcff'),
+      ground: C('#6d8060'),
+      power: 4.6,
+      soft: 1.25,
+      photo: 0,
+      daylight: 1.1,
+    },
+    sunset: {
+      top: C('#54407c'),
+      low: C('#ff7d4d'),
+      sun: C('#ff9d62'),
+      power: 3.6,
+      soft: 0.6,
+      photo: 0.55,
+      daylight: 0.6,
+    },
+    night: {
+      top: C('#07102a'),
+      low: C('#24497a'),
+      sun: C('#a9c8ff'),
+      fill: C('#5479b5'),
+      power: 1.9,
+      soft: 1.6,
+      photo: 0,
+      daylight: 0.16,
+    },
+    storm: {
+      top: C('#27323a'),
+      low: C('#76858a'),
+      fill: C('#93a8b2'),
+      power: 1.2,
+      soft: 1.5,
+      photo: 0,
+      daylight: 0.36,
+    },
+  }).map(([name, sky]) => [name, { ...SKIES[name], ...sky }]),
+);
 
 /** Loads the photos. Resolves once all of them can be drawn. */
 export async function loadFinish({ isSmall = false } = {}) {
@@ -48,21 +101,6 @@ export async function loadFinish({ isSmall = false } = {}) {
   sky.wrapT = T.ClampToEdgeWrapping;
   return { rock, rockNormal, ground, sky };
 }
-
-/** Reads the sky photo in a direction. Bright parts were squeezed to fit, and open up here. */
-const GLSL_SKY = `
-  uniform sampler2D tSky;
-  vec3 skyPhoto(vec3 d,float blur){
-    // Draws the sunset in closer near the sun, so a narrow view holds more of it.
-    float a=mod(atan(d.z,d.x)+.7419+3.14159,6.28318)-3.14159;
-    a*=2.-abs(a)/3.14159;
-    float up=1.-.95*pow(1.-asin(clamp(d.y,0.,1.))/1.5708,4.5);
-    vec3 c=textureLod(tSky,vec2(.6655+a/6.28318,clamp(up,.003,.997)),blur).rgb;
-    c=pow(c,vec3(2.2));c=c/(1.03-c);
-    float l=dot(c,vec3(.3,.5,.2));c=max(mix(vec3(l),c,1.4),0.)*vec3(.50,.39,.41)/(1.+.22*l);
-    float s=max(dot(d,normalize(vec3(uSunDir.x,.06,uSunDir.z))),0.);
-    return c+vec3(1.,.42,.2)*(pow(s,9.)*.2+pow(s,90.)*.35);
-  }`;
 
 /** The same soft noise as elsewhere, read from a small picture because that's far less work. */
 const NOISE_SIZE = 128;
@@ -85,6 +123,56 @@ const noiseMap = (() => {
 })();
 /** For shaders that use the noise. */
 export const noiseUniform = () => ({ tNoise: { value: noiseMap() } });
+
+/**
+ * The sky in a direction: the sunset photo, a painted sky with moving clouds, or some of each.
+ * With a `blur` of 4 or more, it's only the glow of that part of the sky.
+ */
+const GLSL_SKY = `
+  uniform sampler2D tSky;
+  uniform float uPhoto,uStorm,uStars,uDaylight,uFlash,uTime;
+  uniform vec3 uTop,uLow,uSunColor,uSunDir;
+  float puffs(vec2 p){return vn(p)*.52+vn(p*2.03+17.)*.27+vn(p*4.1+5.)*.14+vn(p*8.3+9.)*.07;}
+  float dots(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+  vec3 paintedSky(vec3 d,float blur){
+    float y=max(d.y,0.),calm=1.-uStorm;
+    vec3 c=mix(uLow,uTop,pow(smoothstep(0.,.62,y),.62));
+    if(blur>3.9)return c;
+    float s=max(dot(d,uSunDir),0.);
+    c=mix(c,mix(uSunColor,vec3(1.),.6)*1.6,smoothstep(.9988,.9993,s)*calm);
+    vec2 q=d.xz/(y+.16);
+    vec2 at=q*1.35+vec2(uTime*mix(.008,.03,uStorm),0.);
+    float n=puffs(at),lit=clamp((n-puffs(at+normalize(uSunDir.xz)*.16))*3.+.5,0.,1.);
+    float cover=smoothstep(mix(.5,.2,uStorm),mix(.72,.6,uStorm),n)*smoothstep(.022,.13,y);
+    vec3 cloud=mix(mix(uTop,uLow,.65)*mix(.95,.55,uStorm),mix(uLow,vec3(1.),.75)*mix(1.12,.75,uStorm),lit);
+    cloud=mix(cloud,uTop*2.+uLow*.12,uStars);
+    if(uStars>.02){
+      vec2 g=vec2(atan(d.z,d.x)*58.,d.y*80.);vec2 id=floor(g);float r=dots(id);
+      vec2 o=fract(g)-.5-(vec2(dots(id+7.),dots(id+3.))-.5)*.7;
+      c+=vec3(.9,.95,1.)*1.6*step(.8,r)*smoothstep(.14,.0,length(o))*(.6+.4*sin(uTime*(.6+r)+r*40.))*uStars*smoothstep(.02,.2,d.y);
+      float a=atan(d.z,d.x),band=puffs(vec2(a*3.+uTime*.02,uTime*.03));
+      float curtain=smoothstep(.06,.16+band*.25,d.y)*smoothstep(.62,.22,d.y);
+      c+=mix(vec3(.05,.55,.42),vec3(.35,.2,.6),smoothstep(.15,.5,d.y))*curtain*pow(vn(vec2(a*16.+band*5.,uTime*.08)),1.6)*.5*smoothstep(.6,1.,uStars);
+    }
+    c=mix(c,cloud,cover*mix(.85,.95,uStorm)*(1.-uStars*.5));
+    return c+vec3(.6,.7,.85)*uFlash*(.2+cover);
+  }
+  vec3 skyAt(vec3 d,float blur){
+    vec3 c=vec3(0.);
+    if(uPhoto>.01){
+      // Draws the sunset in closer near the sun, so a narrow view holds more of it.
+      float a=mod(atan(d.z,d.x)-atan(uSunDir.z,uSunDir.x)+3.14159,6.28318)-3.14159;
+      a*=2.-abs(a)/3.14159;
+      float up=1.-.95*pow(1.-asin(clamp(d.y,0.,1.))/1.5708,4.5);
+      c=textureLod(tSky,vec2(.6655+a/6.28318,clamp(up,.003,.997)),blur).rgb;
+      c=pow(c,vec3(2.2));c=c/(1.03-c);
+      float l=dot(c,vec3(.3,.5,.2));
+      c=max(mix(vec3(l),c,1.4),0.)*vec3(.50,.39,.41)/(1.+.22*l);
+    }
+    if(uPhoto<.99)c=mix(paintedSky(d,blur),c,uPhoto);
+    float s=max(dot(d,normalize(vec3(uSunDir.x,mix(max(uSunDir.y,.02),.06,uPhoto),uSunDir.z))),0.);
+    return c+mix(uSunColor*.55,vec3(1.,.42,.2),uPhoto)*(pow(s,9.)*.2+pow(s,90.)*.35)*(1.-uStorm)*(1.-.7*uStars);
+  }`;
 
 const GLSL_ROCK = `
   uniform sampler2D tRock,tRockN,tGround;
@@ -409,9 +497,14 @@ export function createGrass({ time, isSmall, spots }) {
   const matrix = new T.Matrix4();
   return {
     mesh,
-    /** @param {(x: number, z: number) => number} heightAt */
-    plant(heightAt, isClear) {
-      places.forEach(({ x, z, turn, size }, i) => {
+    /**
+     * @param {(x: number, z: number) => number} heightAt
+     * @param {(x: number, z: number) => number} isClear From 0, nothing grows here, to 1.
+     * @param {number|null} [third] Plants only every third tuft, starting from this one.
+     */
+    plant(heightAt, isClear, third = null) {
+      for (let i = third ?? 0; i < places.length; i += third === null ? 1 : 3) {
+        const { x, z, turn, size } = places[i];
         const y = heightAt(x, z);
         const steep =
           Math.abs(heightAt(x + 0.8, z) - heightAt(x - 0.8, z)) +
@@ -423,7 +516,7 @@ export function createGrass({ time, isSmall, spots }) {
           n = Math.sin(turn) * s;
         matrix.set(c, 0, n, x, 0, s, 0, y - 0.05, -n, 0, c, z, 0, 0, 0, 1);
         mesh.setMatrixAt(i, matrix);
-      });
+      }
       mesh.instanceMatrix.needsUpdate = true;
     },
   };
@@ -491,32 +584,32 @@ export function shadeLand(shade, heights, across, down, dx, dz) {
 export const skyLight = () =>
   new T.LightProbe(new T.SphericalHarmonics3().set(SKY_LIGHT.map((c) => new T.Vector3(...c))), 0.5);
 
-export const SKY_FRAGMENT = `precision highp float;varying vec3 vD;uniform vec3 uSunDir;${GLSL_SKY}
+export const SKY_FRAGMENT = `precision highp float;varying vec3 vD;${GLSL_NOISE}${GLSL_SKY}
   void main(){
     vec3 d=normalize(vD);
     // Softer toward the horizon, where it has to meet the sea.
-    vec3 c=skyPhoto(vec3(d.x,max(d.y,0.),d.z),mix(5.,0.,smoothstep(.005,.06,d.y)));
+    vec3 c=skyAt(vec3(d.x,max(d.y,0.),d.z),mix(5.,0.,smoothstep(.005,.06,d.y)));
     gl_FragColor=vec4(c,1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`;
 
 export const SEA_FRAGMENT = `precision highp float;varying vec4 vM;varying vec3 vP;
-  uniform sampler2D tMirror,tDepth;uniform vec4 uBox;uniform vec3 uCam,uSunDir;uniform vec2 uFog;
-  uniform float uTime,uUseMirror,uLift;${GLSL_NOISE}${GLSL_SKY}
+  uniform sampler2D tMirror,tDepth;uniform vec4 uBox;uniform vec3 uCam;uniform vec2 uFog;
+  uniform float uUseMirror,uLift;${GLSL_NOISE}${GLSL_SKY}
   vec2 slope(vec2 p,float e){
     float a=vn(p);return vec2(vn(p+vec2(e,0.))-a,vn(p+vec2(0.,e))-a)/e;}
   void main(){
     vec3 view=uCam-vP;float dist=length(view);view/=dist;
-    float t=uTime;vec2 p=vP.xz;float close=exp(-dist*.9/uFog.x);
+    float t=uTime*(1.+uStorm*.8);vec2 p=vP.xz;float close=exp(-dist*.9/uFog.x);
     vec2 g=slope(p*vec2(.13,.2)+vec2(t*.22,t*.12),.2)*.05
           +slope(p*vec2(.42,.6)+vec2(-t*.4,t*.3),.2)*.055
           +slope(p*1.5+vec2(t*.7,-t*.5),.25)*.05*close;
-    g*=.28+.5*close;
+    g*=(.28+.5*close)*(1.+uStorm*1.5);
     vec3 n=normalize(vec3(-g.x,1.,-g.y));
     float fres=.03+.97*pow(1.-max(dot(n,view),0.),4.5);
     vec3 r=reflect(-view,n);r.y=abs(r.y);
-    vec3 refl=skyPhoto(r,2.5);
+    vec3 refl=skyAt(r,uPhoto>.5?2.5:4.);
     if(uUseMirror>.5){vec2 uv=vM.xy/vM.w+vec2(-g.x,-g.y)*vec2(.55,.9);
       refl=mix(refl,texture2D(tMirror,clamp(uv,.002,.998)).rgb,.62);}
     vec2 duv=(p-uBox.xy)/uBox.zw;
@@ -533,23 +626,24 @@ export const SEA_FRAGMENT = `precision highp float;varying vec4 vM;varying vec3 
     float web=1.-abs(vn(cp+t*.35)-vn(cp*1.13-t*.3+7.))*3.6;
     water*=1.+.5*smoothstep(.55,1.,web)*smoothstep(-5.,-1.,h);
     }
+    water*=uDaylight*mix(vec3(1.),vec3(.8,.95,.95),uStorm);
     vec3 c=mix(water,refl,clamp(fres*.9,0.,.72));
     // Surf: a bright edge, and two lines of foam rolling in, broken into lace.
-    float foam=0.;
+    float foam=uStorm*smoothstep(.6,.8,vn(p*.45+t*.35)*.5+vn(p*2.2-t*.3)*.5)*.6*close;
     if(isShore){
     float lace=vn(p*1.5+t*.1)*.55+vn(p*3.7-t*.16)*.45;
     float wobble=(vn(p*.22+t*.06)-.5)*1.5;
     float roll=fract(h*.42+wobble*.5-t*.075);
     float wave=smoothstep(.62,.97,roll)*smoothstep(1.,.97,roll)*smoothstep(-3.4,-.5,h);
     float edge=smoothstep(-.75,-.08,h+(vn(p*.9+t*.25)-.5)*.6);
-    foam=max(edge*(.55+.45*smoothstep(.3,.6,lace)),wave*smoothstep(.38,.62,lace)*.9);
-    c=mix(c,vec3(1.,.90,.84)*1.05,clamp(foam,0.,.95));
+    foam=max(foam,max(edge*(.55+.45*smoothstep(.3,.6,lace)),wave*smoothstep(.38,.62,lace)*.9));
+    c=mix(c,mix(vec3(.95,1.,1.),vec3(1.,.90,.84),uPhoto)*min(1.05,uDaylight*1.15),clamp(foam,0.,.95));
     }
-    vec3 low=normalize(vec3(uSunDir.x,.075,uSunDir.z));
+    vec3 low=normalize(vec3(uSunDir.x,mix(max(uSunDir.y,.05),.075,uPhoto),uSunDir.z));
     vec2 sp=g*3.2;vec3 rs=reflect(-view,normalize(vec3(-sp.x,1.,-sp.y)));
     float shine=pow(max(dot(rs,low),0.),180.)*1.7+pow(max(dot(rs,low),0.),22.)*.07;
-    c+=vec3(1.,.60,.30)*shine*(1.-foam);
-    vec3 haze=skyPhoto(normalize(vec3(-view.x,0.,-view.z)),5.);
+    c+=mix(uSunColor*.6,vec3(1.,.60,.30),uPhoto)*shine*(1.-foam)*(1.-uStorm);
+    vec3 haze=skyAt(normalize(vec3(-view.x,0.,-view.z)),5.);
     c=mix(c,haze,smoothstep(uFog.x*.9,uFog.y*1.25,dist));
     gl_FragColor=vec4(c,1.);
     #include <tonemapping_fragment>

@@ -21,8 +21,11 @@ import { cardFor } from './cards.js';
 import { fillTrack, listenToDials } from './dials.js';
 import { Editor } from './editor.js';
 import { Entrance, hasEntered } from './entrance.js';
+import { loadFinish } from './finish.js';
 import { buildForm, makeBoxesEasyToFill, readBox, syncForm } from './form.js';
 import { createLabels } from './labels.js';
+import { FRAME_LIMIT_MS, rememberSlow, wantsSimple } from './look-choice.js';
+import { FIRST_LOOKS } from './looks.js';
 import { pickHtml, tappedValue } from './pick.js';
 import { analyzeMoving, milestones, planOnIsland } from './plans.js';
 import { createPlayer } from './player.js';
@@ -37,6 +40,7 @@ const WALK_SPEED = { usual: 2.1, nearRetirement: 0.75 };
 /** How far down to swipe a sheet to put it away. */
 const SWIPE_PX = 36;
 const FONTS_WAIT_MS = 1_500;
+const PHOTOS_WAIT_MS = 8_000;
 
 const TABS = [
   { id: 'plan', name: 'Plan', title: '', icon: 'M5 21V4M5 4h12l-3 4 3 4H5' },
@@ -776,6 +780,8 @@ function drawFrame(seconds) {
 }
 
 let lastTick = 0;
+/** Set once this device has shown it needs the simple look next time. */
+let isMarkedSlow = false;
 function tick(now) {
   requestAnimationFrame(tick);
   const seconds = Math.min(0.5, (now - lastTick) / 1_000);
@@ -784,19 +790,61 @@ function tick(now) {
   if (document.body.classList.contains('filling') || !world.needsFrame) return;
   drawFrame(Math.min(seconds, 0.06));
   world.watchSpeed(seconds);
+  if (world.isStruggling && !isMarkedSlow) {
+    isMarkedSlow = true;
+    rememberSlow(browserStorage(), Date.now());
+  }
 }
 
 // ---------- starting ----------
 
+const isSmallScreen = () => Math.min(window.innerWidth, window.innerHeight) < 700;
+
 /** Makes the island, or nothing where the browser can't draw 3D. The numbers work either way. */
-function makeWorld() {
+function makeWorld(finish = null) {
   try {
-    const isSmall = Math.min(window.innerWidth, window.innerHeight) < 700;
-    return createWorld(byId('view'), { still: isStill, small: isSmall });
+    return createWorld(byId('view'), { still: isStill, small: isSmallScreen(), finish });
   } catch (error) {
     console.warn(error);
     return null;
   }
+}
+
+/** The photos for the full look, or nothing if they don't come in time. */
+const getPhotos = () =>
+  Promise.race([
+    loadFinish({ isSmall: isSmallScreen() }),
+    new Promise((resolve) => {
+      setTimeout(resolve, PHOTOS_WAIT_MS, null);
+    }),
+  ]).catch(() => null);
+
+/** Draws the island a few times behind the loading screen, to see if this device can keep up. */
+function keepsUp(candidate) {
+  const { innerWidth: width, innerHeight: height } = window;
+  candidate.setLooks(FIRST_LOOKS);
+  candidate.setPlan(shown.scene);
+  candidate.resize(width, height, { x: 0, y: 0, w: width, h: height });
+  candidate.warmUp();
+  return candidate.timeFrame(FRAME_LIMIT_MS) <= FRAME_LIMIT_MS;
+}
+
+/** The full look where it runs smoothly, and the simple one everywhere else. */
+async function chooseWorld() {
+  const { search } = window.location;
+  const isAsked = new URLSearchParams(search).has('look');
+  const storage = browserStorage();
+  if (wantsSimple({ storage, device: navigator, search, now: Date.now() })) return makeWorld();
+  const photos = await getPhotos();
+  const full = photos && makeWorld(photos);
+  if (full && (isAsked || keepsUp(full))) return full;
+  if (full) {
+    rememberSlow(storage, Date.now());
+    full.dispose();
+    // A canvas can't be handed from one drawing to another.
+    byId('view').replaceWith(byId('view').cloneNode());
+  }
+  return makeWorld();
 }
 
 function startIsland() {
@@ -871,23 +919,27 @@ function showWithoutIsland() {
   byId('why').hidden = true;
 }
 
-function start() {
+async function start() {
   buildForm();
   player = createPlayer(browserStorage());
   // The gate has only the sea and a hum, so the tune shouldn't start while the island loads.
   const isFromPage = document.documentElement.classList.contains('from-page');
   if (!isStill && (isFromPage || !hasEntered(browserStorage()))) player.waitAtGate();
   store.load();
-  world = makeWorld();
-  if (world) startIsland();
   listenToTabs();
   listenToSliders();
   listenToForm();
   listenToPage();
   openTab('plan');
   refresh();
-  if (world) startDrawing();
-  else showWithoutIsland();
+  world = await chooseWorld();
+  if (!world) {
+    showWithoutIsland();
+    return;
+  }
+  startIsland();
+  refresh();
+  startDrawing();
 }
 
 start();
