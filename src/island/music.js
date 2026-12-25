@@ -58,7 +58,9 @@ export function createMusic(out) {
     nextBar = 0,
     timer = 0,
     band = null,
-    fanfare = null;
+    fanfare = null,
+    drone = null,
+    isAtGate = false;
 
   // The sea: soft noise that swells and falls on two slow, unmatched cycles.
   const noise = buffer(6, 2, (d) => {
@@ -299,7 +301,7 @@ export function createMusic(out) {
   }
   /** Lines up whole bars a little ahead of time, so a busy page can't make the music stumble. */
   function schedule(until) {
-    if (!tune) return;
+    if (!band) return;
     const length = (4 * 60) / tune.bpm;
     if (nextBar < out.currentTime - 0.05) nextBar = out.currentTime + 0.1;
     while (nextBar < until) {
@@ -321,6 +323,67 @@ export function createMusic(out) {
     setTimeout(() => Object.values(old).forEach((b) => b.disconnect()), 6000);
     band = null;
   }
+  /** A note of the fanfare, moved to the tune's key. */
+  const inKey = (name) => pitch(name) * 2 ** ((tune.key ?? 0) / 12);
+
+  /** The sea and a few low notes, for outside the gate. */
+  function startDrone() {
+    const level = bus(0, 0.7);
+    slide(level.gain, 0.55, 1.2);
+    slide(seaLevel.gain, 0.5, 1);
+    const waves = FANFARE.drone.split(' ').map((name) => {
+      const wave = out.createOscillator();
+      wave.type = 'triangle';
+      wave.frequency.value = inKey(name);
+      wave.connect(gain(0.1, level));
+      wave.start();
+      return wave;
+    });
+    waves[0].onended = () => level.disconnect();
+    drone = { level, waves };
+  }
+  /** Fades it out over about 3 seconds, from `at`. */
+  function stopDrone(at = out.currentTime) {
+    if (!drone) return;
+    drone.level.gain.setTargetAtTime(0, at, 0.7);
+    for (const wave of drone.waves) wave.stop(at + 3.5);
+    drone = null;
+  }
+  function stopFanfare(seconds) {
+    if (!fanfare) return;
+    const hall = fanfare;
+    slide(hall.gain, 0, seconds);
+    setTimeout(() => hall.disconnect(), 8000);
+    fanfare = null;
+  }
+  /** Air that rises until the first big chord, then falls away. */
+  function rushOfAir(at, peak, to) {
+    const air = out.createBufferSource();
+    const level = gain(0, to);
+    const muffle = filter('lowpass', 140, level);
+    const end = peak + 2.5;
+    muffle.frequency.setValueAtTime(140, at);
+    muffle.frequency.exponentialRampToValueAtTime(1100, peak);
+    muffle.frequency.exponentialRampToValueAtTime(200, end);
+    level.gain.setValueAtTime(0, at);
+    level.gain.linearRampToValueAtTime(0.5, peak);
+    level.gain.linearRampToValueAtTime(0, end);
+    air.buffer = noise;
+    air.loop = true;
+    air.connect(muffle);
+    air.start(at);
+    air.stop(end);
+  }
+  /** Lets the tune ease in from `at`, rather than starting at full strength. */
+  function easeBandIn(at) {
+    for (const { gain: level } of Object.values(band)) {
+      const full = level.value;
+      level.setValueAtTime(full * 0.5, out.currentTime);
+      level.setValueAtTime(full * 0.5, at);
+      level.linearRampToValueAtTime(full, at + 6);
+    }
+  }
+
   function startBand(at) {
     band = {
       low: bus(0.9),
@@ -343,15 +406,19 @@ export function createMusic(out) {
     play(id) {
       clearInterval(timer);
       stopBand();
+      stopDrone();
       tune = TUNES[id] ?? null;
       if (!tune) {
         slide(master.gain, 0, 0.3);
         return;
       }
       echo.delayTime.value = (0.75 * 60) / tune.bpm;
-      slide(seaLevel.gain, tune.waves, 0.8);
       slide(master.gain, 1.1, 0.4);
-      startBand(out.currentTime + 0.15);
+      if (isAtGate) startDrone();
+      else {
+        slide(seaLevel.gain, tune.waves, 0.8);
+        startBand(out.currentTime + 0.15);
+      }
       if (
         out.resume &&
         out.state !== undefined &&
@@ -359,52 +426,57 @@ export function createMusic(out) {
       )
         timer = setInterval(() => schedule(out.currentTime + 2.5), 400);
     },
-    /** Brass, drums and cymbals. The tune makes way, and starts over once they're done. */
-    playFanfare() {
+    /** Holds the tune back until the fanfare, and leaves the sea and a low hum. */
+    waitAtGate() {
+      isAtGate = true;
+      if (!tune || drone) return;
+      stopFanfare(0.8);
+      stopBand();
+      startDrone();
+    },
+    /**
+     * Strings, a drum roll and rushing air build up to a brass fanfare, and the tune comes in
+     * under its last chord.
+     *
+     * @param {number} leadIn Seconds until the first big chord.
+     */
+    playFanfare(leadIn) {
+      isAtGate = false;
       if (!tune) return;
-      const beat = 60 / FANFARE.bpm,
-        first = out.currentTime + FANFARE.pickup * beat;
+      const now = out.currentTime + 0.05,
+        beat = 60 / FANFARE.bpm,
+        first = out.currentTime + leadIn,
+        end = first + FANFARE.beats * beat;
       const hall = bus(0.85, 0.8);
       fanfare = hall;
-      const play = (notes, level) => {
+      const play = (notes, playNote) => {
         for (const [at, names, beats] of notes)
           for (const name of names.split(' '))
-            brass(pitch(name), first + at * beat, beats * beat * 0.92, level, hall);
+            playNote(inKey(name), Math.max(now, first + at * beat), beats * beat);
       };
-      stopBand();
-      play(FANFARE.trumpets, 0.17);
-      play(FANFARE.horns, 0.12);
-      for (const [at, level] of FANFARE.drums) drum(first + at * beat, level * 0.6, hall);
+      play(FANFARE.leadIn, (f, at, length) => note(f, at, length, 0.075, hall, PAD, length, 0.5));
+      play(FANFARE.strings, (f, at, length) => note(f, at, length, 0.07, hall, PAD, 0.3, 2.6));
+      play(FANFARE.trumpets, (f, at, length) => brass(f, at, length * 0.92, 0.17, hall));
+      play(FANFARE.horns, (f, at, length) => brass(f, at, length * 0.92, 0.12, hall));
+      for (const [at, level] of FANFARE.drums)
+        if (first + at * beat > now) drum(first + at * beat, level * 0.6, hall);
       for (const [at, level] of FANFARE.cymbals) cymbal(first + at * beat, level, hall);
-      startBand(first + FANFARE.beats * beat);
+      rushOfAir(now, first, hall);
+      stopDrone(first);
+      seaLevel.gain.setTargetAtTime(tune.waves, first, 2.5);
+      stopBand();
+      startBand(end);
+      easeBandIn(end);
     },
     /** Cuts the fanfare short and goes straight to the tune. */
     stopFanfare() {
-      if (!fanfare) return;
-      slide(fanfare.gain, 0, 0.15);
-      fanfare = null;
-      if (tune && nextBar > out.currentTime + 1) nextBar = out.currentTime + 0.4;
-    },
-    /** A low chord and a rush of air that build and fall away, for the gate opening. */
-    swell() {
-      const at = out.currentTime + 0.05;
-      const level = bus(0.8, 0.6);
-      for (const name of ['D2', 'A2', 'D3']) note(pitch(name), at, 2.4, 0.13, level, PAD, 1.6, 2.4);
-      const air = out.createBufferSource();
-      const airLevel = gain(0, level);
-      const airTone = filter('lowpass', 140, airLevel);
-      airTone.frequency.setValueAtTime(140, at);
-      airTone.frequency.exponentialRampToValueAtTime(900, at + 2.6);
-      airTone.frequency.exponentialRampToValueAtTime(200, at + 5);
-      airLevel.gain.setValueAtTime(0, at);
-      airLevel.gain.linearRampToValueAtTime(0.5, at + 2.4);
-      airLevel.gain.linearRampToValueAtTime(0, at + 5);
-      air.buffer = noise;
-      air.loop = true;
-      air.connect(airTone);
-      air.start(at);
-      air.stop(at + 5.1);
-      air.onended = () => level.disconnect();
+      isAtGate = false;
+      if (!tune || !(fanfare || drone)) return;
+      stopFanfare(0.15);
+      stopDrone();
+      stopBand();
+      slide(seaLevel.gain, tune.waves, 0.8);
+      startBand(out.currentTime + 0.5);
     },
     /** Plays a recorded voice, with the music turned down under it. */
     say(recording) {

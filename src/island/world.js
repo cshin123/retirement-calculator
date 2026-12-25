@@ -1,9 +1,9 @@
 import * as T from '../../vendor/three-0.160.0/three.module.min.js';
 import {
   ARRIVAL,
-  cameraOnArrival,
   cameraOnShortArrival,
-  GATE_BEHIND,
+  gateDistance,
+  planFlight,
   risenBy,
   SHORT_ARRIVAL,
 } from './arrival.js';
@@ -1302,6 +1302,7 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
   /** Seconds since the gate started to open, or 0 while it waits. Null once inside. */
   let arrival = null,
     timing = ARRIVAL,
+    arrivalPace = 1 / 60,
     isGateWaiting = false,
     wantsFireworks = false,
     needsShadowsAtHome = false;
@@ -1343,7 +1344,11 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
   }
 
   function moveArrival(dt) {
-    if (!isGateWaiting && !sheet.isShowing) arrival += dt;
+    if (!isGateWaiting && !sheet.isShowing) {
+      // Frames come at uneven times, and following each one exactly would make the camera shiver.
+      arrivalPace = mix(arrivalPace, dt, 0.12);
+      arrival += arrivalPace;
+    }
     if (wantsFireworks && arrival > timing.fireworks) {
       wantsFireworks = false;
       api.celebrate();
@@ -1369,7 +1374,7 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     gate.group.visible = timing === ARRIVAL && arrival !== null && arrival < 4.4;
     if (!gate.group.visible) return;
     const a = baseAngle,
-      d = fitDistance + GATE_BEHIND;
+      d = gateDistance(fitDistance);
     gate.group.position.set(HOME.x - Math.sin(a) * d, 0, HOME.z + Math.cos(a) * d);
     gate.group.rotation.y = -a;
   }
@@ -1378,7 +1383,11 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
   function lightArrival() {
     const atGate = gate.group.visible;
     if (atGate) {
-      lantern.intensity = gate.update(smooth(...ARRIVAL.doorsOpen, arrival), time);
+      lantern.intensity = gate.update(
+        smooth(...ARRIVAL.doorsOpen, arrival),
+        time,
+        eye.distanceTo(gate.group.position),
+      );
       lantern.position.set(0, 12, 16).applyMatrix4(gate.group.matrixWorld);
     }
     lantern.distance = atGate ? 90 : 26;
@@ -1427,33 +1436,50 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     shadowDirty = true;
   }
 
+  /** The full flight, planned again whenever the screen or what's on the island changes. */
+  let flight = null;
+  function getFlight() {
+    const { retireX, haveY } = morphTo;
+    const key = [width, height, fitDistance, baseAngle, retireX, haveY, walkerAt.x].join();
+    if (flight?.key !== key) {
+      const point = ({ x, y, z }, up) => [x, y + up, z];
+      const view = {
+        home: fitDistance,
+        angle: baseAngle,
+        // Far enough back to fit the gate on a narrow screen, with sky above it for the title.
+        approach: Math.max(
+          155,
+          52 / (2 * Math.tan((camera.fov * Math.PI) / 360) * (width / height)),
+        ),
+        sunkenBy,
+      };
+      const at = planFlight(view, {
+        middle: point(HOME, 0),
+        flag: [retireX, haveY + 4, centerZ(retireX)],
+        hiker: point(walkerAt, 2.5),
+        lighthouse: point(lighthouse.position, 11),
+        house: point(house.position, 4),
+      });
+      flight = { key, at };
+    }
+    return flight.at;
+  }
+
   /** Takes over from the usual camera, and hands back to it at the end. */
   function placeArrivalCamera(offX, offY) {
-    // Far enough back to fit the gate on a narrow screen, with sky above it for the title.
-    const approach = Math.max(
-      155,
-      52 / (2 * Math.tan((camera.fov * Math.PI) / 360) * (width / height)),
-    );
-    const {
-      distance,
-      height: up,
-      turn,
-      aim,
-    } = timing === ARRIVAL
-      ? cameraOnArrival(arrival, fitDistance, approach)
-      : cameraOnShortArrival(arrival, fitDistance);
-    const a = baseAngle + turn,
-      settled = smooth(...timing.settles, arrival);
-    const bob = Math.sin(time * 0.9) * 0.35 * (1 - settled),
-      rumble =
-        smooth(timing.islandRises, timing.islandRises + 0.4, arrival) *
-        (1 - smooth(0.2, 0.9, (arrival - timing.islandRises) / timing.riseSeconds)) *
-        0.18;
-    eye.set(HOME.x - Math.sin(a) * distance, up + bob, HOME.z + Math.cos(a) * distance);
-    eye.y += Math.sin(time * 47) * rumble;
-    eye.x += Math.sin(time * 39) * rumble;
+    if (timing === ARRIVAL) {
+      const spot = getFlight()(arrival);
+      eye.set(...spot.eye);
+      look.set(...spot.look);
+    } else {
+      const { distance, height: up, turn, aim } = cameraOnShortArrival(arrival, fitDistance);
+      const a = baseAngle + turn;
+      eye.set(HOME.x - Math.sin(a) * distance, up, HOME.z + Math.cos(a) * distance);
+      look.copy(HOME).setY(aim);
+    }
+    const settled = smooth(...timing.settles, arrival);
+    eye.y += Math.sin(time * 0.9) * 0.35 * (1 - settled);
     eye.lerp(eyeGoal, settled);
-    look.copy(HOME).setY(aim);
     look.lerp(lookGoal, settled);
     offset[0] = offX * settled;
     offset[1] = offY * settled;
@@ -2028,7 +2054,7 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
       offset[0] = mix(offset[0], offX, pace);
       offset[1] = mix(offset[1], offY, pace);
     }
-    eye.y = Math.max(eye.y, heightAt(eye.x, eye.z) + 2.5);
+    eye.y = Math.max(eye.y, heightAt(eye.x, eye.z) + isle.position.y + 2.5);
     camera.position.copy(eye);
     camera.lookAt(look);
     camera.setViewOffset(width, height, offset[0], offset[1], width, height);
@@ -2069,7 +2095,7 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
   }
   function resizeBuffer() {
     renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, dprCap, small && arrival !== null ? 1.4 : 2),
+      Math.min(window.devicePixelRatio || 1, dprCap, small && arrival !== null ? 1.25 : 2),
     );
     renderer.setSize(width, height, false);
     lampUniforms.uScale.value =

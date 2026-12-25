@@ -3,9 +3,9 @@ import { describe, it } from 'node:test';
 import { comparePlans, RISKS, risksFor } from '../src/analysis.js';
 import {
   ARRIVAL,
-  cameraOnArrival,
   cameraOnShortArrival,
-  GATE_BEHIND,
+  gateDistance,
+  planFlight,
   risenBy,
   SHORT_ARRIVAL,
 } from '../src/island/arrival.js';
@@ -189,44 +189,75 @@ describe('looks', () => {
 });
 
 describe('the way in', () => {
-  const home = 260;
-  const gate = home + GATE_BEHIND;
-  const cameraAt = (time) => cameraOnArrival(time, home, 150);
+  const sights = {
+    middle: [4, 13, 0],
+    flag: [6, 48, 4],
+    hiker: [-85, 22, 0],
+    lighthouse: [94, 14, 3],
+    house: [50, 18, 19],
+  };
+  /** Where the camera is on a wide screen, and on a narrow one, which ends up further back. */
+  const flights = [220, 520].map((home) => ({
+    gate: gateDistance(home),
+    at: planFlight({ home, angle: 0.6, approach: 155, sunkenBy: 60 }, sights),
+  }));
+  const apart = (a, b) => Math.hypot(...a.map((value, i) => value - b[i]));
+  const outBy = ([x, , z]) => Math.hypot(x - sights.middle[0], z - sights.middle[2]);
+  const FRAME = 1 / 60;
 
-  it('goes straight through the gate once the doors are open', () => {
-    assert.ok(cameraAt(0).distance > gate);
-    let time = 0;
-    while (cameraAt(time).distance > gate) time += 0.05;
-    const [, doorsAreOpen] = ARRIVAL.doorsOpen;
-    assert.ok(time > doorsAreOpen - 0.4 && time < ARRIVAL.cuts[0], `passes at ${time}`);
-    assert.equal(Math.abs(cameraAt(time).turn), 0);
-    assert.ok(cameraAt(time).height < 14);
-  });
-
-  it('ends where the usual camera takes over', () => {
-    // The usual camera fades in while this one settles, so only the direction has to match.
-    for (const { turn } of [cameraAt(ARRIVAL.end), cameraOnShortArrival(SHORT_ARRIVAL.end, home)]) {
-      assert.ok(Math.abs(Math.sin(turn)) < 1e-9);
+  it('goes straight through the gate, between the doors, as the fanfare strikes', () => {
+    for (const { gate, at } of flights) {
+      let time = 0;
+      while (outBy(at(time).eye) > gate) time += FRAME;
+      assert.ok(Math.abs(time - ARRIVAL.fanfare) < 0.5, `passes at ${time}`);
+      const { eye, look } = at(time);
+      const sideways = Math.atan2(eye[0] - look[0], eye[2] - look[2]) + 0.6;
+      assert.ok(Math.abs(sideways * gate) < 5);
     }
   });
 
-  it('moves without jumps, apart from the two cuts', () => {
-    const step = 0.05;
-    for (let time = 0; time < ARRIVAL.end; time += step) {
-      if (ARRIVAL.cuts.some((cut) => time < cut && time + step >= cut)) continue;
-      const [before, after] = [cameraAt(time), cameraAt(time + step)];
-      assert.ok(Math.abs(after.distance - before.distance) < 10);
-      assert.ok(Math.abs(after.height - before.height) < 1);
-      assert.ok(Math.abs(after.turn - before.turn) < 0.03);
+  it('is one smooth move, with no cuts or jolts', () => {
+    for (const { at } of flights) {
+      let [before, now] = [at(0), at(FRAME)];
+      for (let time = 2 * FRAME; time < ARRIVAL.end; time += FRAME) {
+        const next = at(time);
+        assert.ok(apart(next.eye, now.eye) < 4, `jumps at ${time}`);
+        const jolt = next.eye.map((value, i) => value - 2 * now.eye[i] + before.eye[i]);
+        assert.ok(Math.hypot(...jolt) < 0.12, `jolts at ${time}`);
+        [before, now] = [now, next];
+      }
     }
   });
 
-  it('goes all the way around the island once, slowly', () => {
-    const [from, to] = ARRIVAL.turns;
-    assert.equal(cameraAt(from).turn, 0);
-    assert.ok(Math.abs(cameraAt((from + to) / 2).turn - Math.PI) < 1e-9);
-    assert.ok(Math.abs(cameraAt(to).turn - Math.PI * 2) < 1e-9);
-    assert.ok(to - from >= 18);
+  it('gets close to everything worth seeing once, and goes once around', () => {
+    for (const { at } of flights) {
+      const times = Array.from({ length: ARRIVAL.end * 4 }, (_, i) => i / 4);
+      const nearest = (spot) => {
+        const distances = times
+          .filter((time) => time > 13)
+          .map((time) => apart(at(time).eye, spot));
+        return Math.min(...distances);
+      };
+      assert.ok(nearest(sights.hiker) < 30);
+      assert.ok(nearest(sights.lighthouse) < 50);
+      assert.ok(nearest(sights.house) < 45);
+      let turned = 0;
+      const angleAt = (time) => {
+        const [x, , z] = at(time).eye;
+        return Math.atan2(-(x - sights.middle[0]), z - sights.middle[2]);
+      };
+      for (const time of times) {
+        const step = angleAt(time + 0.25) - angleAt(time);
+        turned += Math.atan2(Math.sin(step), Math.cos(step));
+      }
+      assert.ok(Math.abs(turned - Math.PI * 2) < 0.01);
+    }
+  });
+
+  it('ends the short way in where the usual camera takes over', () => {
+    const { distance, turn } = cameraOnShortArrival(SHORT_ARRIVAL.end, 220);
+    assert.equal(distance, 220);
+    assert.equal(Math.abs(turn), 0);
   });
 
   it('has the island fully risen before the welcome', () => {
@@ -235,14 +266,8 @@ describe('the way in', () => {
     assert.equal(risenBy(SHORT_ARRIVAL.settles[1], SHORT_ARRIVAL), 1);
   });
 
-  it('cuts on the big chords of the fanfare, and speaks once it is over', () => {
-    const beat = 60 / FANFARE.bpm;
-    const firstChord = ARRIVAL.fanfare + FANFARE.pickup * beat;
-    const chords = FANFARE.horns.map(([at]) => firstChord + at * beat);
-    for (const cut of ARRIVAL.cuts) {
-      assert.ok(chords.some((time) => Math.abs(time - cut) < 0.1));
-    }
-    assert.ok(ARRIVAL.welcome > firstChord + 12 * beat);
+  it('speaks once the tune has taken over from the fanfare', () => {
+    assert.ok(ARRIVAL.welcome > ARRIVAL.fanfare + (FANFARE.beats * 60) / FANFARE.bpm);
   });
 
   it('is short only for people who have been before', () => {

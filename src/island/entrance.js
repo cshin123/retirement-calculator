@@ -34,7 +34,7 @@ export class Entrance {
   #storage;
   #onEnd;
   #timer = 0;
-  /** The sounds still to come on the flight, and when. */
+  /** What's still to come on the flight, and when. */
   #cues = [];
   /** 'gate', 'flight', or null once the controls are back. */
   #stage = null;
@@ -69,6 +69,7 @@ export class Entrance {
       return;
     }
     this.#world.arrive({ isShort: false, page });
+    this.#player.waitAtGate();
     this.#show('gate');
     // The tap to go in is also what lets the browser play music. Without that need, or for
     // someone who just tapped "See it in 3D", the gate opens by itself.
@@ -84,6 +85,7 @@ export class Entrance {
 
   replay() {
     this.#world.arrive({ isShort: false });
+    this.#player.waitAtGate();
     this.#show('gate');
     this.#timer = setTimeout(() => this.#openGate(), LOOK_AT_GATE_MS);
   }
@@ -114,12 +116,9 @@ export class Entrance {
     if (this.#stage !== 'gate') return;
     clearTimeout(this.#timer);
     rememberEntering(this.#storage);
-    this.#cues = [
-      { at: ARRIVAL.fanfare, play: () => this.#player.playFanfare() },
-      { at: ARRIVAL.welcome, play: () => this.#welcome() },
-    ];
+    this.#cues = [{ at: ARRIVAL.welcome, play: () => this.#welcome() }];
     this.#world.openGate();
-    this.#player.swell();
+    this.#player.playFanfare(ARRIVAL.fanfare);
     this.#show('flight');
   }
 

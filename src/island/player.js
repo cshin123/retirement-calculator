@@ -39,7 +39,7 @@ export function saveTune(storage, id) {
  * sound is worked out on the device, so there's nothing to download.
  *
  * @param {Storage|undefined} storage
- * @returns {{setStorm: (isOn: boolean) => void, needsTap: () => Promise<boolean>, turnOff: () => void, swell: () => void, sayWelcome: () => void, playFanfare: () => void, stopFanfare: () => void}}
+ * @returns {{setStorm: (isOn: boolean) => void, needsTap: () => Promise<boolean>, turnOff: () => void, sayWelcome: () => void, waitAtGate: () => void, playFanfare: (leadIn: number) => void, stopFanfare: () => void}}
  *   `needsTap` tells whether the browser is holding the music back until a tap.
  */
 export function createPlayer(storage) {
@@ -51,13 +51,15 @@ export function createPlayer(storage) {
   /** True once something has played, so the browser has allowed sound. */
   let hasBegun = false;
   let welcome = null;
+  /** When the fanfare's first big chord is due, on the page's clock. */
+  let fanfareDue = 0;
   if (!Sound)
     return {
       setStorm() {},
       needsTap: async () => false,
       turnOff() {},
-      swell() {},
       sayWelcome() {},
+      waitAtGate() {},
       playFanfare() {},
       stopFanfare() {},
     };
@@ -95,7 +97,12 @@ export function createPlayer(storage) {
       if (id && !music) tuneUp();
       if (id) speaker.resume();
       if (id) hasBegun = true;
+      // The tap that opens the gate can also be the one that allows sound, a moment later.
+      const leadIn = (fanfareDue - performance.now()) / 1_000;
+      const isFanfareNext = Boolean(id) && leadIn > 0.3;
+      if (isFanfareNext) music.waitAtGate();
       music?.play(id);
+      if (isFanfareNext) music.playFanfare(leadIn);
       if (music && !id) {
         setTimeout(() => {
           if (!music.playing) speaker.suspend();
@@ -184,16 +191,18 @@ export function createPlayer(storage) {
     sayWelcome() {
       if (welcome && music?.playing) music.say(welcome);
     },
-    /** For going through the gate, if the music is on. The tune starts over after it. */
-    playFanfare() {
-      if (music?.playing) music.playFanfare();
+    /** Keeps the tune for later, so only the sea is heard. */
+    waitAtGate() {
+      music?.waitAtGate();
+    },
+    /** Builds up to the first big chord over `leadIn` seconds. The tune follows it. */
+    playFanfare(leadIn) {
+      fanfareDue = performance.now() + leadIn * 1_000;
+      music?.playFanfare(leadIn);
     },
     stopFanfare() {
+      fanfareDue = 0;
       music?.stopFanfare();
-    },
-    /** A deep swell under the music, for the gate opening. */
-    swell() {
-      if (music?.playing) music.swell();
     },
     setStorm(isOn) {
       isStormy = isOn;

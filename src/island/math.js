@@ -70,10 +70,13 @@ export function track(time, points) {
   if (time <= points[0][0]) return points[0][1];
   if (time >= points[last][0]) return points[last][1];
   const i = points.findIndex(([at]) => at > time) - 1;
-  const slope = (k) =>
-    k === 0 || k === last
-      ? 0
-      : (points[k + 1][1] - points[k - 1][1]) / (points[k + 1][0] - points[k - 1][0]);
+  const pace = (k) => (points[k + 1][1] - points[k][1]) / (points[k + 1][0] - points[k][0]);
+  // Rests wherever it turns back, so it never swings past a point.
+  const slope = (k) => {
+    if (k === 0 || k === last) return 0;
+    const [before, after] = [pace(k - 1), pace(k)];
+    return before * after > 0 ? (2 * before * after) / (before + after) : 0;
+  };
   const [[start, from], [end, to]] = [points[i], points[i + 1]];
   const length = end - start;
   const t = (time - start) / length;

@@ -58,6 +58,8 @@ export const TUNES = {
   morning: {
     name: 'Island morning',
     about: 'Sunny marimba and strings',
+    /** Half steps from the key of D. */
+    key: -2,
     bpm: 100,
     sound: 'marimba',
     waves: 0.12,
@@ -125,6 +127,7 @@ export const TUNES = {
   night: {
     name: 'Night walk',
     about: 'Mellow, with a soft beat',
+    key: 3,
     bpm: 68,
     sound: 'keys',
     waves: 0.1,
@@ -181,13 +184,27 @@ export const TUNES = {
 
 /**
  * Plays as the camera goes through the gate. Each part is a list of [beat, notes, beats long],
- * counting from the first big chord, or [beat, how loud].
+ * counting from the first big chord, or [beat, how loud]. It's written in D, and is moved to
+ * the key of the tune that follows.
  */
 export const FANFARE = {
-  bpm: 80,
-  /** Beats before the first big chord. The first notes start just inside this. */
-  pickup: 0.8,
-  beats: 12.5,
+  /** The slowest tune's pace, so there's no lurch when it takes over. */
+  bpm: 72,
+  /** The tune comes in on this beat, under the last of the strings. */
+  beats: 12,
+  /** Low notes held under the sea outside the gate. */
+  drone: 'D2 A2 D3',
+  /** Strings that lead in, and then carry the last chord over into the tune. */
+  leadIn: [
+    [-3.4, 'A3 D4 E4', 2],
+    [-1.7, 'A3 C#4 E4 A4', 1.6],
+  ],
+  strings: [
+    [0, 'D3 A3 F#4', 3.6],
+    [4, 'A#2 F3 D4', 1.8],
+    [6, 'C3 G3 E4', 1.8],
+    [8, 'D3 A3 D4 F#4', 6],
+  ],
   trumpets: [
     [-0.75, 'A4', 0.25],
     [-0.5, 'A4', 0.25],
@@ -201,15 +218,17 @@ export const FANFARE = {
     [6, 'C5 E5 G5', 1.5],
     [7.5, 'E5 G5', 0.25],
     [7.75, 'E5 G5', 0.25],
-    [8, 'D5 F#5 A5', 4],
+    [8, 'D5 F#5 A5', 2.6],
   ],
   horns: [
     [0, 'D2 D3 A3 D4', 3.8],
     [4, 'A#2 F3 A#3 D4', 1.9],
     [6, 'C3 G3 C4 E4', 1.9],
-    [8, 'D2 D3 A3 D4 F#4', 4],
+    [8, 'D2 D3 A3 D4 F#4', 3.2],
   ],
   drums: [
+    // A roll that starts from nothing.
+    ...Array.from({ length: 12 }, (_, i) => [i / 6 - 2, 0.03 + 0.02 * i]),
     [0, 0.5],
     [2, 0.3],
     [4, 0.45],

@@ -1,25 +1,19 @@
-import { clamp, mix, smooth, track } from './math.js';
+import { clamp, smooth, track } from './math.js';
 
-/**
- * When things happen on the way in, in seconds after the gate starts to open. The two cuts land
- * on beats of the fanfare, which has its first big chord 0.6 seconds after it starts.
- */
+/** When things happen on the way in, in seconds after the gate starts to open. */
 export const ARRIVAL = {
   doorsOpen: [0.3, 2.9],
-  fanfare: 2.4,
+  /** The fanfare's first big chord, in the gateway. The music builds up to it from the start. */
+  fanfare: 2.7,
   islandRises: 2.8,
-  riseSeconds: 9.6,
-  /** The camera cuts to a close shot from the side, then to a wide one. */
-  cuts: [6, 9],
-  sunrise: [3, 13],
-  fireworks: 12.4,
-  /** Once the fanfare's last chord has died down. */
-  welcome: 12.6,
-  /** One full turn around the island. */
-  turns: [10, 31],
-  settles: [29.5, 33],
-  controlsReturn: 32,
-  end: 33,
+  riseSeconds: 10,
+  sunrise: [3, 14],
+  fireworks: 13.2,
+  /** As the fanfare melts into the tune. */
+  welcome: 13.6,
+  settles: [37.5, 42],
+  controlsReturn: 41,
+  end: 42,
 };
 
 /** For anyone who opens the 3D page again: no gate, just the island rising. */
@@ -37,88 +31,123 @@ export function risenBy(time, { islandRises, riseSeconds }) {
   return 1 - (1 - clamp((time - islandRises) / riseSeconds, 0, 1)) ** 1.4;
 }
 
-/** From 0 to 1 at a steady speed, apart from a soft start and stop. */
-function glide(from, to, time) {
-  const soft = 3 / (to - from);
-  const t = clamp((time - from) / (to - from), 0, 1);
-  const eased = (u) => (u < soft ? u ** 2 / (2 * soft) : u - soft / 2);
-  const speed = 1 / (1 - soft);
-  return t < 0.5 ? eased(t) * speed : 1 - eased(1 - t) * speed;
-}
-
-/** How far the gate stands behind the spot where the camera ends up, so it never blocks the view. */
-export const GATE_BEHIND = 70;
-
 /**
- * @typedef {object} CameraSpot Where the camera is on the way in.
- * @property {number} distance How far from the middle of the island.
- * @property {number} height
- * @property {number} turn The angle away from the line through the gate.
- * @property {number} aim How high up it looks.
- */
-
-/**
- * The full way in: through the gate, two slow shots of the island rising, then a wide one that
- * goes all the way around it.
+ * How far out the gate stands. A narrow screen ends up far back, and a gate out there would make
+ * for a rush to the island.
  *
- * @param {number} time Seconds since the gate started to open.
  * @param {number} home How far back the camera ends up.
- * @param {number} approach How far in front of the gate it starts.
- * @returns {CameraSpot}
  */
-export function cameraOnArrival(time, home, approach) {
-  const gate = home + GATE_BEHIND;
-  const [toSide, toWide] = ARRIVAL.cuts;
-  if (time < toSide) {
-    return {
-      distance: track(time, [
-        [0, gate + approach],
-        [1.4, gate + approach * 0.8],
-        [3.1, gate - 6],
-        [toSide + 1, home * 0.72],
-      ]),
-      height: 6 + smooth(0, toSide, time) * 2,
-      turn: 0,
-      aim: mix(29, 17, smooth(1, 4, time)),
-    };
-  }
-  if (time < toWide) {
-    const along = (time - toSide) / (toWide - toSide);
-    return {
-      distance: home * mix(0.56, 0.5, along),
-      height: mix(4, 6, along),
-      turn: mix(0.62, 0.86, along),
-      aim: mix(14, 22, along),
-    };
-  }
-  // End-on the island looks smaller, so the camera comes closer there.
-  const turn = Math.PI * 2 * glide(...ARRIVAL.turns, time);
-  const start = ARRIVAL.turns[0] + 3;
-  return {
-    distance: home * (0.9 - 0.2 * Math.sin(turn) ** 2),
-    height: track(time, [
-      [toWide, 9],
-      [start, 15],
-      [22, 42],
-      [ARRIVAL.end, 70],
-    ]),
+export const gateDistance = (home) => Math.min(home, 290) + 70;
+
+/** The camera's place is averaged over this long, which rounds off every change of pace. */
+const SOFTENED_OVER = 0.6;
+const SOFTENING_STEPS = [-0.5, -0.25, 0, 0.25, 0.5];
+
+/**
+ * @typedef {[number, number, number]} Point x, y and z.
+ *
+ * @typedef {object} Sights What the camera visits, where it stands once the island is up.
+ * @property {Point} middle The middle of the island.
+ * @property {Point} flag
+ * @property {Point} hiker
+ * @property {Point} lighthouse
+ * @property {Point} house
+ */
+
+/**
+ * The full way in, as one unbroken move: through the gate, close to the flag as it breaks the
+ * water, back to see the island rise, then once around it with a close look at the hiker, the
+ * lighthouse and the house.
+ *
+ * @param {object} view
+ * @param {number} view.home How far back the camera ends up.
+ * @param {number} view.angle Which side of the island it ends up on.
+ * @param {number} view.approach How far in front of the gate it starts.
+ * @param {number} view.sunkenBy How far down the island starts.
+ * @param {Sights} sights
+ * @returns {(time: number) => {eye: Point, look: Point}}
+ */
+export function planFlight({ home, angle, approach, sunkenBy }, sights) {
+  const { middle, flag, hiker, lighthouse, house } = sights;
+  const gate = gateDistance(home);
+  // A narrow screen ends up far back. Going around from there would be a rush.
+  const wide = Math.min(home * 0.88, 270);
+  const sunkenAt = (time) => sunkenBy * (1 - risenBy(time, ARRIVAL));
+
+  /** Around the island: `turn` is the angle from where the camera ends up. */
+  const around = (time, distance, turn, height, aim) => ({
+    time,
+    distance,
     turn,
-    // Leaves sky above the peak for the welcome.
-    aim: track(time, [
-      [toWide, 17],
-      [ARRIVAL.welcome, 25],
-      [ARRIVAL.welcome + 4, 25],
-      [ARRIVAL.welcome + 8, 16],
-    ]),
+    height,
+    look: [middle[0], aim, middle[2]],
+  });
+  /** Close to something, on its `turn` side. */
+  const closeTo = (time, [x, y, z], distance, turn, above) => {
+    const side = angle + turn;
+    const dx = x - Math.sin(side) * distance - middle[0];
+    const dz = z + Math.cos(side) * distance - middle[2];
+    const seen = Math.atan2(-dx, dz) - angle;
+    const level = y - sunkenAt(time);
+    return {
+      time,
+      distance: Math.hypot(dx, dz),
+      // The same angle, counted on from the turns before it.
+      turn: seen + Math.round((turn - seen) / (Math.PI * 2)) * Math.PI * 2,
+      height: Math.max(4, level + above),
+      look: [x, level, z],
+    };
+  };
+
+  const stops = [
+    around(0, gate + approach, 0, 6, 29),
+    around(3.1, gate - 6, 0, 7, 19),
+    closeTo(7.6, flag, 58, -0.12, 0),
+    closeTo(9.6, flag, 50, 0.12, 3),
+    around(13.4, wide, 0.3, 12, 22),
+    around(15.6, wide * 0.94, 0.62, 16, 22),
+    closeTo(19.4, hiker, 27, 1.25, 4),
+    closeTo(21.4, hiker, 24, 1.6, 5),
+    around(25.8, wide * 0.8, 2.95, 38, 18),
+    closeTo(30.2, lighthouse, 46, 4.0, 3),
+    closeTo(32.2, lighthouse, 42, 4.4, 4),
+    closeTo(35.2, house, 40, 5.75, 9),
+    closeTo(37.2, house, 38, 6.05, 11),
+    around(ARRIVAL.end, home, Math.PI * 2, 70, 17),
+  ];
+  const line = (pick) => stops.map((stop) => [stop.time, pick(stop)]);
+  const lines = [
+    line(({ distance }) => distance),
+    line(({ turn }) => turn),
+    line(({ height }) => height),
+    ...[0, 1, 2].map((axis) => line(({ look }) => look[axis])),
+  ];
+
+  return (time) => {
+    const [distance, turn, height, ...look] = lines.map(
+      (points) =>
+        SOFTENING_STEPS.reduce((sum, step) => sum + track(time + step * SOFTENED_OVER, points), 0) /
+        SOFTENING_STEPS.length,
+    );
+    const side = angle + turn;
+    return {
+      eye: [middle[0] - Math.sin(side) * distance, height, middle[2] + Math.cos(side) * distance],
+      look,
+    };
   };
 }
 
-/** @returns {CameraSpot} */
+/**
+ * @param {number} time Seconds since the island started to rise.
+ * @param {number} home How far back the camera ends up.
+ * @returns {{distance: number, height: number, turn: number, aim: number}} `turn` is the angle
+ *   away from where the camera ends up, and `aim` is how high up it looks.
+ */
 export function cameraOnShortArrival(time, home) {
   const { settles, end } = SHORT_ARRIVAL;
   return {
     distance: track(time, [
-      [0, home + GATE_BEHIND - 10],
+      [0, home + 60],
       [settles[0], home * 0.7],
       [end, home],
     ]),
