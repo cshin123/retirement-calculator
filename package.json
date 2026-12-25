@@ -1,0 +1,26 @@
+{
+  "name": "retirement-calculator",
+  "version": "1.0.0",
+  "description": "Find the earliest age you can retire and have the money last.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8000",
+    "test": "node --test",
+    "test:coverage": "node --test --experimental-test-coverage",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check": "npm run lint && npm run format:check && npm test",
+    "test:reference": "node tests/support/make-reference-cases.js /tmp/cases.json && python3 tests/support/reference_model.py /tmp/cases.json"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "prettier": "^3.10.3"
+  }
+}

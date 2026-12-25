@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Retirement number calculator</title>
+    <meta
+      name="description"
+      content="Find the earliest age you can retire and have the money last, with taxes, Social Security, health costs and the house included."
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Gabarito:wght@500;600;700&display=swap"
+    />
+    <link rel="stylesheet" href="styles/main.css" />
+    <script type="module" src="src/main.js"></script>
+  </head>
+  <body>
+    <main>
+      <div class="sky" id="sky">
+        <section class="band top">
+          <h1>How soon can you retire, and will the money last?</h1>
+          <div class="hero" id="result" aria-live="polite">
+            <div>
+              <button class="button primary" id="start-guide"></button>
+              <p id="answer-label"></p>
+              <p class="answer" id="answer"></p>
+              <p id="answer-detail"></p>
+            </div>
+            <div>
+              <div class="amounts">
+                <div><span id="target-label"></span><b id="target"></b></div>
+                <div><span id="projected-label"></span><b id="projected"></b></div>
+              </div>
+            </div>
+          </div>
+        </section>
+        <div id="hill-frame">
+          <svg
+            id="hill"
+            tabindex="0"
+            role="img"
+            aria-label="Your savings at each age drawn as a hill, with a flag at the amount needed when you retire. The year by year table lower on the page has the figures."
+          ></svg>
+          <div id="hill-tip" hidden></div>
+        </div>
+      </div>
+      <section class="band ground" id="inputs">
+        <div class="controls">
+          <div>
+            <div class="control-label">
+              <label for="retire-slider">Retire at</label><b id="retire-slider-value"></b>
+            </div>
+            <input type="range" id="retire-slider" step="1" />
+          </div>
+          <div>
+            <div class="control-label">
+              <label for="spend-slider">Spend each month</label><b id="spend-slider-value"></b>
+            </div>
+            <input type="range" id="spend-slider" min="0" step="50" />
+          </div>
+          <div id="plan-switch-group">
+            <div class="control-label"><span id="plan-switch-label">The house</span></div>
+            <div
+              class="switch"
+              id="plan-switch"
+              role="radiogroup"
+              aria-labelledby="plan-switch-label"
+            >
+              <button role="radio" data-plan="keep">Keep it</button
+              ><button role="radio" data-plan="down">Buy smaller</button
+              ><button role="radio" data-plan="rent">Sell and rent</button>
+            </div>
+          </div>
+        </div>
+        <button class="button" id="use-earliest">Go back to my earliest age</button>
+        <p class="muted small" id="target-detail"></p>
+        <p class="small">
+          Educational estimate only, not financial advice.
+          <a href="#disclosure">Read the disclosure</a>.
+        </p>
+        <hr />
+        <div class="row">
+          <h2>Put in your numbers</h2>
+          <div class="row">
+            <button class="button" id="undo" disabled>Undo</button
+            ><button class="button" id="reset">Start over</button>
+          </div>
+        </div>
+        <p class="muted">
+          Rough is fine. Dashed boxes still hold example numbers. Everything you type stays in this
+          browser.
+        </p>
+        <button class="button primary" id="open-guide">Ask me one question at a time</button>
+        <div id="notices" role="status"></div>
+        <div id="main-fields"></div>
+      </section>
+      <section class="band">
+        <h2 id="steps-title"></h2>
+        <p class="muted" id="steps-note"></p>
+        <div class="steps" id="steps"></div>
+      </section>
+      <section class="band tint" id="house">
+        <h2>Should you sell the house?</h2>
+        <p id="plan-summary"></p>
+        <div class="plans" id="plan-cards" role="radiogroup" aria-label="House plan"></div>
+        <h3 id="sale-title"></h3>
+        <div class="sale" id="sale-steps"></div>
+        <p class="small muted">
+          In today’s dollars. The small hills above show savings left at each age. Change the price,
+          costs or selling age under “Make it more exact”.
+        </p>
+      </section>
+      <section class="band">
+        <h2>Make it more exact</h2>
+        <p class="muted">Dashed boxes are our guesses. Change any you know.</p>
+        <div id="extra-fields"></div>
+      </section>
+      <section class="band dark">
+        <h2>What could push it back</h2>
+        <p class="muted">How many more years you’d have to work if this happened.</p>
+        <div id="risks"></div>
+      </section>
+      <section class="band">
+        <h2>Other things to consider</h2>
+        <div class="topics">
+          <details>
+            <summary>When to claim Social Security</summary>
+            <p>
+              With a full retirement age of 67, claiming at 62 cuts the check by 30%. Waiting until
+              70 raises it by 24%, for life. The average retired worker gets about $2,170 a month in
+              2027.
+            </p>
+          </details>
+          <details>
+            <summary>Social Security may be trimmed</summary>
+            <p>
+              The 2026 Trustees Report projects the retirement fund runs short in late 2032. If
+              Congress does nothing, about 78% of benefits would still be payable. The list above
+              tests that.
+            </p>
+          </details>
+          <details>
+            <summary>Getting to your money before 59½</summary>
+            <p>
+              Taking money from a 401(k) or IRA before 59½ usually costs a 10% penalty on top of
+              income tax. If you leave your job in or after the year you turn 55, that job’s 401(k)
+              is exempt, but IRAs aren’t. What you put into a Roth IRA can come out any time without
+              tax or penalty. Its growth can’t. The calculator follows these rules. A 72(t) payment
+              plan can avoid the penalty, but it’s strict, so get a tax professional to set it up.
+            </p>
+          </details>
+          <details>
+            <summary>Fewer work years, smaller Social Security</summary>
+            <p>
+              Social Security averages your best 35 years, and missing years count as zero. The
+              estimate on ssa.gov assumes you keep working, so stopping early lowers it. The
+              calculator cuts it for you, using a guess at how many years you’ve worked.
+            </p>
+          </details>
+          <details>
+            <summary>Health insurance before 65</summary>
+            <p>
+              Medicare starts at 65. A full-price benchmark plan averaged about $1,244 a month at
+              age 60 in 2026, and 2027 prices are higher. Younger people pay less. Subsidies for
+              2027 stop at an income of about $63,840 for one person or $86,560 for two, and 401(k)
+              withdrawals count toward that. Roth money you put in yourself doesn’t. The calculator
+              counts no subsidies, so a careful early retiree may pay much less than it shows.
+            </p>
+          </details>
+          <details>
+            <summary>Medicare still costs money</summary>
+            <p>
+              Part B is $209.40 a month in 2027. It costs more when income two years earlier was
+              above $112,000 single or $224,000 joint, so a large taxable gain on the house can
+              raise it.
+            </p>
+          </details>
+          <details>
+            <summary>A 401(k) dollar is not a Roth dollar</summary>
+            <p>
+              401(k) withdrawals are taxed as income. Roth withdrawals are tax-free after age 59½,
+              once a Roth IRA has been open five years. That makes $100,000 in a Roth worth more
+              than $100,000 in a 401(k).
+            </p>
+          </details>
+          <details>
+            <summary>Room to save more in 2027</summary>
+            <p>
+              The 401(k) limit is $25,500, plus $8,500 from age 50, or $11,750 at ages 60 to 63 if
+              the plan allows it. The IRA limit is $7,500, plus $1,100 from age 50. Roth IRA
+              eligibility phases out at incomes of $158,000 to $173,000 single and $250,000 to
+              $260,000 joint.
+            </p>
+          </details>
+          <details>
+            <summary>Tax on selling the house</summary>
+            <p>
+              Up to $250,000 of gain is tax-free, or $500,000 on a joint return, if you owned and
+              lived in it for two of the last five years. A widowed spouse who hasn’t remarried may
+              still get $500,000 by selling within two years of the death. Improvements count toward
+              the cost, so receipts matter.
+            </p>
+          </details>
+          <details>
+            <summary>Long-term care</summary>
+            <p>
+              Medicare generally doesn’t pay for ongoing custodial care. Assisted living has a
+              median cost of about $74,400 a year. Home equity is often the backup, and it’s gone if
+              you sell and spend it.
+            </p>
+          </details>
+          <details>
+            <summary>If one spouse dies first</summary>
+            <p>
+              The smaller of the two Social Security checks stops, and the survivor moves to single
+              tax brackets. This calculator assumes both live to the end age, so couples should also
+              run it as single.
+            </p>
+          </details>
+          <details>
+            <summary>A bad market early on</summary>
+            <p>
+              Losses in the first few years do the most damage. Morningstar’s starting rate for 2027
+              retirees is 4.1% of savings, for 30 years with a 90% chance of lasting, and lower for
+              longer retirements. The default return here is set low to land near that.
+            </p>
+          </details>
+        </div>
+      </section>
+      <section class="band tint">
+        <div class="row">
+          <h2>Helping someone else?</h2>
+          <button class="button primary" id="copy-questions">Copy these questions</button>
+        </div>
+        <p class="muted">Send them these, then type in the answers.</p>
+        <ol class="ask" id="questions"></ol>
+        <div class="row start">
+          <button class="button" id="copy-results">Copy the results as text</button
+          ><span id="copy-status" class="small" role="status"></span>
+        </div>
+        <textarea id="copy-fallback" hidden readonly rows="10" aria-label="Text to copy"></textarea>
+      </section>
+      <section class="band">
+        <h2>How it works</h2>
+        <details>
+          <summary>Year by year for the chosen plan</summary>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Age</th>
+                  <th>Savings at start</th>
+                  <th>Money out</th>
+                  <th>Taxes in that</th>
+                  <th>Social Security and pension</th>
+                </tr>
+              </thead>
+              <tbody id="year-rows"></tbody>
+            </table>
+          </div>
+        </details>
+        <details>
+          <summary>What the calculator assumes</summary>
+          <ul>
+            <li>
+              The number is the savings needed on retirement day so that money lasts through the end
+              age, using a steady return. Real markets are uneven, so treat it as an estimate.
+            </li>
+            <li>
+              Everything is in today’s dollars. Contributions and spending rise with inflation. A
+              mortgage payment doesn’t, so it gets lighter over time.
+            </li>
+            <li>
+              Taxes use 2027 federal brackets, the standard deduction and the taxation of Social
+              Security. State tax is one flat rate you can change. The temporary $6,000 senior
+              deduction, which ends after 2028, is left out.
+            </li>
+            <li>
+              The earliest age is the first one, up to 80, at which money lasts through the end age.
+              The safer age is the same test with returns a point lower every year.
+            </li>
+            <li>
+              Withdrawals come from other savings first, then the 401(k), then the Roth. Before 59½
+              they use penalty-free money first, including what you put into a Roth.
+            </li>
+            <li>
+              Health costs before 65 are set for age 60 and follow the federal age curve for
+              marketplace premiums, so they’re lower when younger and higher at 64. No subsidies are
+              counted.
+            </li>
+            <li>
+              Part-time pay is taxed as income plus 7.65% payroll tax. It doesn’t add to Social
+              Security here.
+            </li>
+            <li>Required 401(k) withdrawals start at 73, or 75 if born in 1960 or later.</li>
+            <li>Other savings earn 0.4 points less a year to stand in for tax on their growth.</li>
+            <li>
+              Dashed boxes you haven’t touched are guesses worked out from your other answers. For
+              example, a smaller home is guessed at two thirds of your home’s value, what you paid
+              at just under half, and your years of work as your age minus 22.
+            </li>
+            <li>
+              For a couple, both are treated as the same age and retiring together. Balances and
+              Social Security are the household total.
+            </li>
+            <li>
+              Tax on a home sale is estimated from the gain above the exclusion, at 15% or 20%, plus
+              the 3.8% investment tax where it applies, plus the state rate.
+            </li>
+            <li>
+              The assisted living test adds three years at $74,400 at the end of the plan, on top of
+              normal spending.
+            </li>
+          </ul>
+        </details>
+        <details>
+          <summary>Sources, checked December 24, 2026</summary>
+          <ul>
+            <li>
+              <a
+                href="https://www.irs.gov/newsroom/401k-limit-increases-to-25500-for-2027-ira-limit-remains-7500"
+                >2027 401(k) and IRA limits</a
+              >, IRS
+            </li>
+            <li>
+              <a
+                href="https://www.irs.gov/newsroom/irs-releases-tax-inflation-adjustments-for-tax-year-2027-taxpayers-continue-to-benefit-from-the-working-families-tax-cuts"
+                >2027 tax brackets and standard deduction</a
+              >
+              and <a href="https://www.irs.gov/pub/irs-drop/rp-26-35.pdf">capital gains rates</a>,
+              IRS
+            </li>
+            <li>
+              <a href="https://www.irs.gov/taxtopics/tc701">Sale of your home</a> and
+              <a href="https://www.irs.gov/publications/p523">Publication 523</a>, IRS
+            </li>
+            <li>
+              <a href="https://www.ssa.gov/news/en/cola/factsheets/2027.html"
+                >2027 Social Security figures</a
+              >
+              and the
+              <a href="https://www.ssa.gov/news/en/press/releases/2026-06-09.html"
+                >2026 Trustees Report</a
+              >, Social Security Administration
+            </li>
+            <li>
+              <a
+                href="https://www.cms.gov/newsroom/fact-sheets/2027-medicare-parts-b-premiums-deductibles"
+                >2027 Medicare Part B costs</a
+              >, CMS
+            </li>
+            <li>
+              <a href="https://healthisolutions.com/articles/marketplace-savings-2027/"
+                >2027 health insurance subsidy cutoffs</a
+              >, HealthiSolutions
+            </li>
+            <li>
+              <a href="https://www.ssa.gov/oact/cola/bendpoints.html">2027 benefit formula</a> and
+              <a href="https://www.ssa.gov/benefits/retirement/planner/stopwork.html"
+                >what happens if you stop work early</a
+              >, Social Security Administration
+            </li>
+            <li>
+              <a
+                href="https://www.irs.gov/retirement-plans/plan-participant-employee/retirement-topics-exceptions-to-tax-on-early-distributions"
+                >Early withdrawal penalty exceptions</a
+              >, IRS
+            </li>
+            <li>
+              <a
+                href="https://www.themadisonpartners.com/the-aca-subsidy-cliff-what-early-retirees-owe-in-2027/"
+                >Marketplace premium at 60</a
+              >, Madison Partners citing KFF, and the
+              <a
+                href="https://www.hhs.gov/guidance/sites/default/files/hhs-guidance-documents/CMS/Final-Guidance-Regarding-Age-Curves-and-State-Reporting-12-16-16.pdf"
+                >federal age curve</a
+              >, CMS
+            </li>
+            <li>
+              <a href="https://www.boldin.com/retirement/average-cost-of-healthcare-in-retirement/"
+                >Retiree health and assisted living costs</a
+              >, Boldin citing Fidelity and CareScout
+            </li>
+            <li>
+              <a href="https://www.boldin.com/retirement/safe-withdrawal-rate-morningstar/"
+                >Morningstar’s 4.1% starting rate</a
+              >, Boldin
+            </li>
+          </ul>
+        </details>
+      </section>
+      <section class="band tint end" id="disclosure">
+        <h2>Financial disclosure</h2>
+        <p>
+          This calculator is for general education only. It isn’t financial, investment, tax, legal
+          or insurance advice, and it doesn’t recommend any product, account or strategy. Using it
+          doesn’t create an adviser, fiduciary or client relationship with anyone.
+        </p>
+        <p>
+          The results are hypothetical. They depend on the numbers you enter, on guesses for
+          anything you leave out, and on steady returns that real markets never deliver. They don’t
+          predict or guarantee what will happen. All investing carries risk, including losing money,
+          and past performance doesn’t guarantee future results.
+        </p>
+        <p>
+          Tax, Social Security and Medicare figures are for 2027. They were checked against public
+          sources on December 24, 2026, and may be out of date or contain errors. State rules are
+          simplified. The calculator isn’t affiliated with or endorsed by the IRS, the Social
+          Security Administration, Medicare or any company named here.
+        </p>
+        <p>
+          It comes as is, with no warranty. Before you retire, move money, claim benefits or sell a
+          home, talk to a qualified professional who knows your situation, such as a fee-only
+          fiduciary financial planner or a tax professional.
+        </p>
+      </section>
+    </main>
+    <dialog id="guide" aria-labelledby="guide-question">
+      <form method="dialog" id="guide-form" novalidate>
+        <div class="row">
+          <button type="button" class="plain" id="guide-back">Back</button
+          ><button type="button" class="plain" id="guide-close">Close</button>
+        </div>
+        <div id="guide-track"><i id="guide-progress"></i></div>
+        <h2 id="guide-question"></h2>
+        <p id="guide-hint"></p>
+        <div id="guide-number">
+          <span id="guide-dollar">$</span
+          ><input
+            id="guide-input"
+            inputmode="numeric"
+            autocomplete="off"
+            aria-labelledby="guide-question"
+            aria-describedby="guide-hint guide-error"
+          />
+        </div>
+        <div id="guide-choices">
+          <button type="button" class="button" data-value="s">Single</button
+          ><button type="button" class="button" data-value="m">Married</button>
+        </div>
+        <p id="guide-error" role="alert"></p>
+        <div class="guide-buttons">
+          <button class="button primary" id="guide-next">Next</button
+          ><button type="button" class="button" id="guide-other"></button>
+        </div>
+      </form>
+    </dialog>
+    <div id="summary-bar" hidden></div>
+  </body>
+</html>
