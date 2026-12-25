@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { comparePlans, RISKS, risksFor } from '../src/analysis.js';
+import { ARRIVAL, cameraOnArrival, GATE_BEHIND } from '../src/island/arrival.js';
 import { cardFor } from '../src/island/cards.js';
+import { hasEntered } from '../src/island/entrance.js';
 import { FIRST_LOOKS, loadLooks, randomizeLook, saveLooks } from '../src/island/looks.js';
 import { analyzeMoving, milestones, planOnIsland } from '../src/island/plans.js';
+import { track } from '../src/island/math.js';
+import { loadTune, saveTune } from '../src/island/player.js';
 import { pitch, TUNES } from '../src/island/tunes.js';
 import { walkInWords } from '../src/island/walk.js';
 import { waysToAdjust } from '../src/suggestions.js';
@@ -174,6 +178,69 @@ describe('looks', () => {
     assert.deepEqual(looks[0], FIRST_LOOKS[0]);
     assert.equal(looks[1].pet, FIRST_LOOKS[1].pet);
     assert.notDeepEqual(looks[1], FIRST_LOOKS[1]);
+  });
+});
+
+describe('the way in', () => {
+  const home = 260;
+  const gate = home + GATE_BEHIND;
+  const cameraAt = (time) => cameraOnArrival(time, home, 150);
+
+  it('goes straight through the gate once the doors are open', () => {
+    assert.ok(cameraAt(0).distance > gate);
+    let time = 0;
+    while (cameraAt(time).distance > gate) time += 0.05;
+    const [, doorsAreOpen] = ARRIVAL.doorsOpen;
+    assert.ok(time > doorsAreOpen - 0.4 && time < ARRIVAL.islandRises, `passes at ${time}`);
+    assert.equal(Math.abs(cameraAt(time).turn), 0);
+    assert.ok(cameraAt(time).height < 14);
+  });
+
+  it('ends where the usual camera takes over', () => {
+    const { distance, turn } = cameraAt(ARRIVAL.end);
+    assert.equal(distance, home);
+    assert.equal(Math.abs(turn), 0);
+  });
+
+  it('moves without jumps', () => {
+    for (let time = 0; time < ARRIVAL.end; time += 0.05) {
+      assert.ok(Math.abs(cameraAt(time + 0.05).distance - cameraAt(time).distance) < 10);
+    }
+  });
+
+  it('is short only for people who have been before', () => {
+    assert.equal(hasEntered(memoryStorage()), false);
+    assert.equal(hasEntered(undefined), false);
+    assert.equal(hasEntered(memoryStorage({ 'island-entered': '1' })), true);
+  });
+});
+
+describe('track', () => {
+  it('goes through every point and rests at the ends', () => {
+    const points = [
+      [0, 10],
+      [1, 4],
+      [3, 20],
+    ];
+    for (const [time, value] of points) assert.equal(track(time, points), value);
+    assert.equal(track(-5, points), 10);
+    assert.equal(track(9, points), 20);
+  });
+});
+
+describe('the first tune', () => {
+  it('plays for new visitors, even when nothing can be saved', () => {
+    assert.ok(TUNES[loadTune(memoryStorage())]);
+    assert.ok(TUNES[loadTune(undefined)]);
+    assert.ok(TUNES[loadTune(memoryStorage({ 'island-tune': 'polka' }))]);
+  });
+
+  it('is the one picked last time, and stays off once turned off', () => {
+    const storage = memoryStorage();
+    saveTune(storage, 'night');
+    assert.equal(loadTune(storage), 'night');
+    saveTune(storage, '');
+    assert.equal(loadTune(storage), '');
   });
 });
 

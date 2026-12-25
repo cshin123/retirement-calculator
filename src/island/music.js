@@ -313,6 +313,27 @@ export function createMusic(out) {
       )
         timer = setInterval(() => schedule(out.currentTime + 2.5), 400);
     },
+    /** A low chord and a rush of air that build and fall away, for the gate opening. */
+    swell() {
+      const at = out.currentTime + 0.05;
+      const level = bus(0.8, 0.6);
+      for (const name of ['D2', 'A2', 'D3']) note(pitch(name), at, 2.4, 0.13, level, PAD, 1.6, 2.4);
+      const air = out.createBufferSource();
+      const airLevel = gain(0, level);
+      const airTone = filter('lowpass', 140, airLevel);
+      airTone.frequency.setValueAtTime(140, at);
+      airTone.frequency.exponentialRampToValueAtTime(900, at + 2.6);
+      airTone.frequency.exponentialRampToValueAtTime(200, at + 5);
+      airLevel.gain.setValueAtTime(0, at);
+      airLevel.gain.linearRampToValueAtTime(0.5, at + 2.4);
+      airLevel.gain.linearRampToValueAtTime(0, at + 5);
+      air.buffer = noise;
+      air.loop = true;
+      air.connect(airTone);
+      air.start(at);
+      air.stop(at + 5.1);
+      air.onended = () => level.disconnect();
+    },
     /** A storm muffles the music and brings rain. */
     storm(isOn) {
       slide(tone.frequency, isOn ? 1100 : 9000, 0.9);

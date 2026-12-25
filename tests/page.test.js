@@ -32,7 +32,9 @@ const PAGES = [
     name: '3D page',
     path: '3d/index.html',
     markup: islandHtml,
-    files: ['main.js', 'dials.js', 'editor.js', 'form.js', 'player.js'].map((f) => `island/${f}`),
+    files: ['main.js', 'dials.js', 'editor.js', 'entrance.js', 'form.js', 'player.js'].map(
+      (f) => `island/${f}`,
+    ),
     madeByCode: [],
   },
 ];

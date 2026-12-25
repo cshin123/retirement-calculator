@@ -1,4 +1,6 @@
 import * as T from '../../vendor/three-0.160.0/three.module.min.js';
+import { ARRIVAL, cameraOnArrival, GATE_BEHIND, SHORT_ARRIVAL_START } from './arrival.js';
+import { createGate } from './gate.js';
 import { makeHiker, makePet } from './hiker.js';
 import { centerZ, clamp, fbm, mix, noise, ridged, seeded, smooth } from './math.js';
 import { blankSky, blendSky, C, SKIES } from './skies.js';
@@ -1278,6 +1280,80 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     shadowDirty = true;
   }
 
+  // ---------- the way in ----------
+  const gate = createGate(glow);
+  gate.group.visible = false;
+  scene.add(gate.group);
+  /** Seconds since the gate started to open, or 0 while it waits. Null once inside. */
+  let arrival = null,
+    isGateWaiting = false,
+    arrivalSpeed = 1,
+    wantsFireworks = false;
+  const isIslandHidden = () => arrival !== null && arrival < ARRIVAL.islandRises;
+
+  /** Puts the island back under the sea, and the camera in front of the gate. */
+  function startArrival({ isShort }) {
+    arrival = isShort ? SHORT_ARRIVAL_START : 0;
+    isGateWaiting = !isShort;
+    arrivalSpeed = isShort ? 1.2 : 1;
+    wantsFireworks = !isShort && plan.shortAge === null;
+    curveFrom.set(curveTo.map((v) => v * 0.02 - 3));
+    curve.set(curveFrom);
+    morphFrom = { ...morphTo, haveY: 0, needY: 0 };
+    morphNow = { ...morphFrom };
+    morph = homePop = 0;
+    glide = userAngle = userTilt = 0;
+    userZoom = 1;
+    fire.visible = false;
+    landDirty = snapNext = true;
+    fitView();
+  }
+
+  function moveArrival(dt) {
+    if (!isGateWaiting) arrival += dt * arrivalSpeed;
+    if (wantsFireworks && arrival > ARRIVAL.fireworks) {
+      wantsFireworks = false;
+      api.celebrate();
+    }
+    if (arrival >= ARRIVAL.end) {
+      arrival = null;
+      intro = 1;
+    }
+    for (const thing of [walkers, flag, ring, terrace]) thing.visible = !isIslandHidden();
+    gate.group.visible = arrival !== null && arrival < 4.4;
+    if (!gate.group.visible) return;
+    const a = baseAngle,
+      d = fitDistance + GATE_BEHIND;
+    gate.group.position.set(HOME.x - Math.sin(a) * d, 0, HOME.z + Math.cos(a) * d);
+    gate.group.rotation.y = -a;
+    gate.update(smooth(...ARRIVAL.doorsOpen, arrival), time);
+  }
+
+  /** Takes over from the usual camera, and hands back to it at the end. */
+  function placeArrivalCamera(offX, offY) {
+    // Far enough back to fit the gate on a narrow screen, with sky above it for the title.
+    const approach = Math.max(
+      155,
+      52 / (2 * Math.tan((camera.fov * Math.PI) / 360) * (width / height)),
+    );
+    const { distance, height: up, turn } = cameraOnArrival(arrival, fitDistance, approach);
+    const a = baseAngle + turn,
+      settled = smooth(...ARRIVAL.settles, arrival);
+    const bob = Math.sin(time * 0.9) * 0.35 * (1 - settled),
+      rumble =
+        smooth(ARRIVAL.islandRises, ARRIVAL.islandRises + 0.4, arrival) *
+        (1 - smooth(5, 6, arrival)) *
+        0.22;
+    eye.set(HOME.x - Math.sin(a) * distance, up + bob, HOME.z + Math.cos(a) * distance);
+    eye.y += Math.sin(time * 47) * rumble;
+    eye.x += Math.sin(time * 39) * rumble;
+    eye.lerp(eyeGoal, settled);
+    look.copy(HOME).setY(mix(HOME.y + 16, HOME.y + 4, smooth(1, 4, arrival)));
+    look.lerp(lookGoal, settled);
+    offset[0] = offX * settled;
+    offset[1] = offY * settled;
+  }
+
   // ---------- camera ----------
   let width = 1,
     height = 1,
@@ -1549,7 +1625,12 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
   }
 
   function chooseSky() {
-    if (walkAge === null) {
+    if (arrival !== null) {
+      const dawn = smooth(...ARRIVAL.sunrise, arrival);
+      blendSky(skyGoal, SKIES.night, SKIES.hero, dawn);
+      sunGoal.set(0.72, mix(-0.06, 0.17, dawn), -0.66);
+      lightFrom.set(mix(-0.4, 0.66, dawn), 0.55, 0.42);
+    } else if (walkAge === null) {
       blendSky(skyGoal, SKIES.hero, SKIES.hero, 0);
       sunGoal.set(0.72, 0.17, -0.66);
       lightFrom.set(0.66, 0.55, 0.42);
@@ -1608,8 +1689,9 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     shared.uTime.value = time;
     const ease = (rate) => (still ? 1 : 1 - Math.exp(-dt * rate));
 
-    if (morph < 1) {
-      morph = Math.min(1, morph + dt / 1.3);
+    if (arrival !== null) moveArrival(dt);
+    if (morph < 1 && !isIslandHidden()) {
+      morph = Math.min(1, morph + dt / (arrival === null ? 1.3 : ARRIVAL.riseSeconds));
       const t = 1 - (1 - morph) ** 3;
       for (let i = 0; i <= CURVE; i++) curve[i] = mix(curveFrom[i], curveTo[i], t);
       for (const k of ['retireX', 'haveY', 'needY', 'step'])
@@ -1621,7 +1703,7 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
       layObjects();
       landDirty = false;
     }
-    if (homePop < 1) {
+    if (homePop < 1 && (arrival === null || morph > 0.6)) {
       homePop = Math.min(1, homePop + dt / 0.7);
       shadowDirty = true;
     }
@@ -1828,13 +1910,16 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
       shared.uSunDir.value.copy(sunGoal);
       snapNext = false;
     }
+    if (arrival !== null) placeArrivalCamera(offX, offY);
     intro = Math.min(1, intro + dt / 4);
     const pace = still ? 1 : 1 - Math.exp(-dt * mix(0.5, 3.4, smooth(0, 1, intro)));
-    eye.lerp(eyeGoal, pace);
-    look.lerp(lookGoal, pace);
+    if (arrival === null) {
+      eye.lerp(eyeGoal, pace);
+      look.lerp(lookGoal, pace);
+      offset[0] = mix(offset[0], offX, pace);
+      offset[1] = mix(offset[1], offY, pace);
+    }
     eye.y = Math.max(eye.y, heightAt(eye.x, eye.z) + 2.5);
-    offset[0] = mix(offset[0], offX, pace);
-    offset[1] = mix(offset[1], offY, pace);
     camera.position.copy(eye);
     camera.lookAt(look);
     camera.setViewOffset(width, height, offset[0], offset[1], width, height);
@@ -1914,6 +1999,21 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
       editing = who;
       wake();
     },
+    /** Waits outside the gate, or for a short arrival, starts just inside it. */
+    arrive: startArrival,
+    openGate() {
+      isGateWaiting = false;
+    },
+    /** Rushes through the rest of the way in. */
+    hurry() {
+      isGateWaiting = false;
+      arrivalSpeed = 9;
+      wantsFireworks = false;
+    },
+    /** True until the way in is far enough along to bring back the controls. */
+    get isArriving() {
+      return arrival !== null && arrival < ARRIVAL.controlsReturn;
+    },
     celebrate() {
       if (still) return;
       fireUniforms.uHome.value.copy(lighthouse.position);
@@ -1939,7 +2039,7 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     },
     /** What's under a point on the screen. */
     hit(px, py) {
-      if (!plan || editing !== null) return null;
+      if (!plan || editing !== null || arrival !== null) return null;
       const size = (p) => onScreen(p.x, p.y, p.z).y - onScreen(p.x, p.y + 1, p.z).y;
       const near = (x, y, z, reach) => {
         const p = onScreen(x, y, z);

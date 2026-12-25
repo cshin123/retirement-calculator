@@ -983,3 +983,88 @@ a {
     transition: none;
   }
 }
+
+/* The way in: a gate at night, then a flight to the island. */
+#ui {
+  transition:
+    opacity 0.9s,
+    translate 0.9s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.arriving #ui {
+  opacity: 0;
+  translate: 0 24px;
+  transition: none;
+}
+#entrance {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7vh 20px max(7vh, env(safe-area-inset-bottom));
+  text-align: center;
+  color: #fff;
+  text-shadow: 0 2px 18px #0b1a33;
+}
+#entrance-title {
+  opacity: 0;
+  transition: opacity 0.8s;
+}
+.at-gate #entrance-title {
+  opacity: 1;
+  animation: title-in 1.6s 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+#entrance-title p:first-child {
+  font: 600 clamp(42px, 12vw, 92px)/1 var(--display);
+  letter-spacing: -0.01em;
+}
+#entrance-title p {
+  margin: 0 auto;
+  max-width: 24ch;
+}
+#entrance-title p + p {
+  margin-top: 12px;
+  font-size: clamp(17px, 4.4vw, 22px);
+}
+#enter-choices {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  animation: title-in 0.8s both;
+}
+#enter {
+  min-height: 60px;
+  padding: 0 34px;
+  font-size: 20px;
+  box-shadow: 0 0 0 0 #ffc566aa;
+  animation: beckon 2.2s infinite;
+}
+#skip-entrance {
+  position: absolute;
+  right: 16px;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  background: #0d383fb3;
+  border-color: transparent;
+  color: #fff;
+}
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+}
+@keyframes title-in {
+  from {
+    opacity: 0;
+    translate: 0 18px;
+    scale: 0.96;
+  }
+}
+@keyframes beckon {
+  70%,
+  100% {
+    box-shadow: 0 0 0 22px #ffc56600;
+  }
+}
