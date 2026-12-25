@@ -8,6 +8,21 @@ import {
   SHORT_ARRIVAL,
 } from './arrival.js';
 import { createBirds } from './birds.js';
+import { createBoat } from './boat.js';
+import {
+  boulderShape,
+  createGrass,
+  createTrees,
+  FINISH_SKIES,
+  finishLand,
+  finishPaint,
+  noiseUniform,
+  SEA_FRAGMENT,
+  shadeLand,
+  SKY_FRAGMENT,
+  skyLight,
+  trailMaterial,
+} from './finish.js';
 import { createGate } from './gate.js';
 import { makeHiker, makePet } from './hiker.js';
 import { centerZ, clamp, fbm, mix, noise, ridged, seeded, smooth } from './math.js';
@@ -15,8 +30,9 @@ import { createSheet } from './sheet.js';
 import { blankSky, blendSky, C, SKIES } from './skies.js';
 
 /* The 3D island. Height above the sea is money: the ridge is your savings at
-   each age, x runs through your life, and sea level is nothing left. */
-export function createWorld(canvas, { still = false, small = false } = {}) {
+   each age, x runs through your life, and sea level is nothing left.
+   `finish` is what loadFinish gives, for the painted-film look. */
+export function createWorld(canvas, { still = false, small = false, finish = null } = {}) {
   const TAU = Math.PI * 2;
   const X0 = -85,
     X1 = 85; // where the first and last ages sit
@@ -37,6 +53,11 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;
+  if (finish) {
+    renderer.toneMapping = T.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+  }
+  const skies = finish ? FINISH_SKIES : SKIES;
   const scene = new T.Scene();
   const camera = new T.PerspectiveCamera(38, 1, 0.8, 3200);
   scene.fog = new T.Fog(0xffffff, 170, 760);
@@ -47,7 +68,7 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
   const skyNow = blankSky(),
     skyGoal = blankSky(),
     skyTemp = blankSky();
-  blendSky(skyNow, SKIES.hero, SKIES.hero, 0);
+  blendSky(skyNow, skies.hero, skies.hero, 0);
 
   const GLSL_NOISE = `
     float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
@@ -66,6 +87,9 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     uLift: { value: 0 },
     uFlash: { value: 0 },
     uSunDir: { value: new T.Vector3(0.8, 0.2, -0.6).normalize() },
+    uPhoto: { value: 1 },
+    uDaylight: { value: 1 },
+    ...(finish && { ...noiseUniform(), tSky: { value: finish.sky } }),
   };
 
   const sky = new T.Mesh(
@@ -77,7 +101,9 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
       uniforms: shared,
       vertexShader:
         'varying vec3 vD;void main(){vD=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: `precision highp float;varying vec3 vD;uniform float uTime,uStars,uStorm,uFlash;
+      fragmentShader: finish
+        ? SKY_FRAGMENT
+        : `precision highp float;varying vec3 vD;uniform float uTime,uStars,uStorm,uFlash;
         uniform vec3 uTop,uLow,uSunColor,uSunDir;${GLSL_NOISE}
         void main(){
           vec3 d=normalize(vD);float y=max(d.y,0.);
@@ -111,7 +137,8 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
 
   const sun = new T.DirectionalLight(0xffffff, 3);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(small ? 1024 : 2048, small ? 1024 : 2048);
+  const shadowSize = small && !finish ? 1024 : 2048;
+  sun.shadow.mapSize.set(shadowSize, shadowSize);
   Object.assign(sun.shadow.camera, {
     left: -118,
     right: 118,
@@ -125,6 +152,8 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
   scene.add(sun, sun.target);
   const fill = new T.HemisphereLight(0xffffff, 0xffffff, 1.4);
   scene.add(fill);
+  const probe = finish && skyLight();
+  if (probe) scene.add(probe);
 
   // ---------- the island ----------
   // Everything on the island is in one group, so all of it can rise from the sea at once.
@@ -177,10 +206,18 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
   const ground = new T.BufferGeometry();
   ground.setAttribute('position', new T.BufferAttribute(pos, 3).setUsage(T.DynamicDrawUsage));
   ground.setAttribute('normal', new T.BufferAttribute(nor, 3).setUsage(T.DynamicDrawUsage));
+  const shade = new Float32Array(finish ? count : 0).fill(1);
+  if (finish)
+    ground.setAttribute('aShade', new T.BufferAttribute(shade, 1).setUsage(T.DynamicDrawUsage));
   ground.setIndex(new T.BufferAttribute(triangles, 1));
   const landUniforms = { uStep: { value: 9 }, uNight: { value: 0 }, uStormL: shared.uStorm };
   const landMaterial = new T.MeshLambertMaterial({ color: 0xffffff });
   landMaterial.onBeforeCompile = (s) => {
+    if (finish) {
+      Object.assign(s.uniforms, landUniforms);
+      finishLand(s, finish, { shore: SHORE, isSmall: small });
+      return;
+    }
     Object.assign(s.uniforms, landUniforms, {
       cSand: { value: C('#f2cf9b') },
       cLow: { value: C('#4f9a78') },
@@ -284,6 +321,17 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
       depthMap.needsUpdate =
         true;
   }
+  /** Darkens the ground around a point, for the soft shade under things. */
+  function shadeAround(x, z, radius, amount) {
+    const reach = radius * 1.6;
+    const [k0, k1] = [x - reach, x + reach].map((v) => clamp(Math.round((v - MINX) / DX), 0, GX));
+    const [j0, j1] = [z - reach, z + reach].map((v) => clamp(Math.round((v - MINZ) / DZ), 0, GZ));
+    for (let j = j0; j <= j1; j++)
+      for (let k = k0; k <= k1; k++) {
+        const far = Math.hypot(MINX + k * DX - x, MINZ + j * DZ - z);
+        shade[j * (GX + 1) + k] *= 1 - amount * smooth(reach, radius * 0.4, far);
+      }
+  }
   function heightAt(x, z) {
     const u = clamp((x - MINX) / DX, 0, GX - 0.001),
       v = clamp((z - MINZ) / DZ, 0, GZ - 0.001);
@@ -355,7 +403,9 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
       uniforms: seaUniforms,
       vertexShader:
         'uniform mat4 uMirror;varying vec4 vM;varying vec3 vP;void main(){vP=position;vM=uMirror*vec4(position,1.);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: `precision highp float;varying vec4 vM;varying vec3 vP;
+      fragmentShader: finish
+        ? SEA_FRAGMENT
+        : `precision highp float;varying vec4 vM;varying vec3 vP;
         uniform sampler2D tMirror,tDepth;uniform vec4 uBox;uniform vec3 uCam,uTop,uLow,uSunColor,uSunDir,uSea;uniform vec2 uFog;uniform float uTime,uUseMirror,uLift,uStorm,uStars,uFlash;${GLSL_NOISE}
         void main(){
           vec3 view=uCam-vP;float dist=length(view);view/=dist;
@@ -424,6 +474,22 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
       emissiveIntensity: 0.25,
     }),
   };
+  if (finish) {
+    // Lit by a real sky and drawn as film, these need deeper paint.
+    for (const [name, color] of Object.entries({
+      wall: '#e9d9c0',
+      shade: '#d9bd98',
+      roof: '#a4472c',
+      wood: '#7a4a2c',
+      stone: '#a8927f',
+      coral: '#d23f1e',
+      cream: '#efe2cc',
+    }))
+      M[name].color.set(color);
+    for (const m of [M.wall, M.shade, M.wood]) finishPaint(m, finish, 'wood');
+    finishPaint(M.stone, finish, 'rock');
+    finishPaint(M.roof, finish, 'roof');
+  }
   const glowTexture = (() => {
     const c = document.createElement('canvas');
     c.width = c.height = 64;
@@ -512,14 +578,29 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
       x,
       z,
       size: 0.55 + random() * 0.6,
+      isWarm: warm,
       turn: random() * TAU,
       limit: 21 + random() * 8,
     });
   }
   trees.count = treeAt.length;
-  isle.add(trees);
+  const forest = finish && createTrees(treeAt, finish, small);
+  isle.add(forest ? forest.group : trees);
+  const grass =
+    finish &&
+    createGrass({
+      time: shared.uTime,
+      isSmall: small,
+      // More of it on the side that faces the camera.
+      spots: (next) => {
+        const x = -112 + next() * 222,
+          side = next() < 0.75 ? 1 : -1;
+        return { x, z: centerZ(x) + side * (1.6 + next() * (side > 0 ? 32 : 22)) };
+      },
+    });
+  if (grass) isle.add(grass.mesh);
   const mat4 = new T.Matrix4();
-  function plantTrees() {
+  function plantTrees(withShade) {
     const hx = house.position.x,
       hz = house.position.z;
     treeAt.forEach((t, i) => {
@@ -538,9 +619,11 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
       const c = Math.cos(t.turn) * s,
         n = Math.sin(t.turn) * s;
       mat4.set(c, 0, n, t.x, 0, s, 0, y - 0.6 * s, -n, 0, c, t.z, 0, 0, 0, 1);
-      trees.setMatrixAt(i, mat4);
+      (forest ?? trees).setMatrixAt(i, mat4);
+      if (finish && withShade && s > 0.1) shadeAround(t.x, t.z, 1.7 * s, 0.42);
     });
-    trees.instanceMatrix.needsUpdate = true;
+    if (!finish) trees.instanceMatrix.needsUpdate = true;
+    else forest.update();
   }
 
   // ---------- the house ----------
@@ -618,6 +701,22 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
       house.add(h);
     }
     house.rotation.y = -0.32;
+    if (finish) {
+      const panes = [];
+      house.traverse((o) => o.material === M.window && panes.push(o));
+      for (const pane of panes) {
+        const { width: w, height: h, depth: d } = pane.geometry.parameters;
+        const isSide = w < d,
+          across = isSide ? d : w;
+        const frame = new T.Group();
+        for (const y of [-h / 2, 0, h / 2])
+          frame.add(box(across + 0.2, 0.09, 0.2, M.cream, 0, y, 0));
+        for (const x of [-across / 2, 0, across / 2])
+          frame.add(box(0.09, h, 0.2, M.cream, x, 0, 0));
+        if (isSide) frame.rotation.y = Math.PI / 2;
+        pane.add(frame);
+      }
+    }
   }
   const smoke = [0, 1, 2, 3].map(() => {
     const s = glow('#ffffff', 2, 0, 0, 0);
@@ -700,21 +799,24 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
   };
   const path = new T.Mesh(
     pathGeometry,
-    new T.ShaderMaterial({
-      side: T.DoubleSide,
-      uniforms: pathUniforms,
-      vertexShader:
-        'attribute float aT;attribute float aSide;varying float vT;varying float vY;varying float vS;varying vec2 vP;void main(){vT=aT;vS=aSide;vP=position.xz;vY=position.y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: `varying float vT;varying float vY;varying float vS;varying vec2 vP;uniform float uAt,uWork,uNightP,uLit;${GLSL_NOISE}void main(){if(vY<.15)discard;
+    finish
+      ? trailMaterial(finish, pathUniforms)
+      : new T.ShaderMaterial({
+          side: T.DoubleSide,
+          uniforms: pathUniforms,
+          vertexShader:
+            'attribute float aT;attribute float aSide;varying float vT;varying float vY;varying float vS;varying vec2 vP;void main(){vT=aT;vS=aSide;vP=position.xz;vY=position.y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+          fragmentShader: `varying float vT;varying float vY;varying float vS;varying vec2 vP;uniform float uAt,uWork,uNightP,uLit;${GLSL_NOISE}void main(){if(vY<.15)discard;
       float e=abs(vS)+(vn(vP*2.3)-.5)*.5;if(e>.96)discard;
       vec3 a=vec3(1.,.78,.42),b=vec3(1.,.96,.86);vec3 c=mix(a,b,step(uWork,vT));
       float cell=vn(vP*3.4);c*=mix(1.,.8,smoothstep(.55,.95,e))*(.84+.16*smoothstep(.3,.42,cell))*(.93+.14*vn(vP*9.));
       c*=uLit*mix(1.,.8,uNightP*step(uAt,vT));gl_FragColor=vec4(c,1.);
       #include <colorspace_fragment>
     }`,
-    }),
+        }),
   );
   path.frustumCulled = false;
+  path.receiveShadow = Boolean(finish);
   isle.add(path);
 
   const MAX_LAMPS = 90;
@@ -905,9 +1007,11 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     M.coral,
     40,
   );
+  const rockMaterial = new T.MeshLambertMaterial({ flatShading: !finish });
+  if (finish) finishPaint(rockMaterial, finish, 'rock');
   const rocks = new T.InstancedMesh(
-    new T.IcosahedronGeometry(1, 0),
-    new T.MeshLambertMaterial({ flatShading: true }),
+    finish ? boulderShape(small) : new T.IcosahedronGeometry(1, 0),
+    rockMaterial,
     small ? 260 : 420,
   );
   const flowers = new T.InstancedMesh(
@@ -929,7 +1033,14 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
       };
     });
   };
-  strew(rocks, 1.9, 22, ['#a58a86', '#8a7681', '#c4a596', '#77697a']);
+  strew(
+    rocks,
+    1.9,
+    finish ? 30 : 22,
+    finish
+      ? ['#a88468', '#8d7363', '#c09a78', '#94806f']
+      : ['#a58a86', '#8a7681', '#c4a596', '#77697a'],
+  );
   strew(flowers, 1.4, 10, ['#ffd25e', '#ff8f6b', '#fff3e4', '#f0a3c0', '#ffd25e']);
   for (const m of [posts, heads, roofs, rocks, flowers]) {
     m.frustumCulled = false;
@@ -938,6 +1049,7 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     isle.add(m);
   }
   tiny.push(posts, heads, roofs, rocks, flowers, walkers, signs);
+  if (finish) tiny.push(grass.mesh, forest.group);
   const spin4 = new T.Quaternion(),
     skyward = new T.Vector3(0, 1, 0),
     at3 = new T.Vector3(),
@@ -1076,36 +1188,8 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
   const birds = createBirds();
   let birdsOut = 1; // fades as they leave for the night or a storm
   scene.add(birds.flock);
-  const boat = new T.Group();
-  {
-    const hull = mesh(
-      new T.CylinderGeometry(1.1, 0.7, 5, 8, 1, false, 0, Math.PI)
-        .rotateZ(Math.PI / 2)
-        .rotateX(Math.PI),
-      M.coral,
-      0,
-      1,
-      0,
-    );
-    const sail = new T.Mesh(
-      new T.ShapeGeometry(
-        new T.Shape([new T.Vector2(0, 0), new T.Vector2(2.6, 0), new T.Vector2(0, 5.4)]),
-      ),
-      new T.MeshLambertMaterial({
-        color: '#fff6e8',
-        side: T.DoubleSide,
-        emissive: '#fff6e8',
-        emissiveIntensity: 0.2,
-      }),
-    );
-    sail.position.set(0.15, 1.7, 0);
-    const jib = sail.clone();
-    jib.scale.set(-0.62, 0.8, 1);
-    jib.position.x = -0.15;
-    boat.add(hull, sail, jib, tube(0.07, 0.07, 6.4, M.wood, 0, 4, 0, 6));
-    boat.scale.setScalar(1.15);
-    scene.add(boat);
-  }
+  const boat = createBoat({ uTime: shared.uTime, photos: finish });
+  scene.add(boat.group);
   const drops = small ? 700 : 1300;
   const rainGeometry = new T.BufferGeometry();
   {
@@ -1242,7 +1326,24 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     const hz = centerZ(houseX) + 17;
     house.position.set(houseX, heightAt(houseX, hz) + 0.05, hz);
     const isMoving = small && morph < 1 && frames % 3 !== 0;
-    if (!isMoving) plantTrees();
+    // While it's still changing shape, a phone keeps the soft shade it had, and moves a third of
+    // the grass at a time.
+    const isRough = small && morph < 1;
+    if (grass) {
+      const [hx, houseZ] = [houseX, hz];
+      grass.plant(
+        heightAt,
+        (x, z) => smooth(6.2, 7.6, Math.hypot(x - hx, z - houseZ)),
+        isRough ? frames % 3 : null,
+      );
+    }
+    if (finish && !isRough) {
+      shadeLand(shade, heights, GX, GZ, DX, DZ);
+      shadeAround(houseX, hz, 6.6, 0.45);
+      shadeAround(LIGHT_X, LIGHT_Z, 3.4, 0.4);
+      ground.attributes.aShade.needsUpdate = true;
+    }
+    if (!isMoving) plantTrees(!isRough);
     for (let i = 0; i <= PATH; i++) {
       const x = mix(X0, X1 + 5, i / PATH),
         z = centerZ(x),
@@ -1492,10 +1593,12 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     eyeGoal = new T.Vector3(),
     lookGoal = new T.Vector3(),
     offset = [0, 0],
-    tmp = new T.Vector3();
+    tmp = new T.Vector3(),
+    tmpColor = new T.Color();
   const HOME = new T.Vector3(4, 13, 0);
   let focus = null; // what a card is about: { kind, index }
-  let snapNext = true;
+  let snapNext = true,
+    jumpNext = false; // to go straight there, not fly in
 
   function overview(out, angle, tilt, distance) {
     return out.set(
@@ -1504,16 +1607,16 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
       HOME.z + Math.cos(angle) * Math.cos(tilt) * distance,
     );
   }
-  const probe = new T.PerspectiveCamera(38, 1, 0.8, 3200);
+  const fitCamera = new T.PerspectiveCamera(38, 1, 0.8, 3200);
   let fitAngle = 0;
   function fitView() {
     if (!plan) return;
     fitAngle = userAngle;
     const wide = free.w / Math.max(1, free.h);
     baseAngle = clamp(1.12 - wide * 0.5, 0.3, 0.98);
-    probe.aspect = width / height;
-    probe.fov = camera.fov;
-    probe.updateProjectionMatrix();
+    fitCamera.aspect = width / height;
+    fitCamera.fov = camera.fov;
+    fitCamera.updateProjectionMatrix();
     const peakY = Math.max(morphTo.haveY + 9, morphTo.needY + 3),
       hz = centerZ(houseX) + 17;
     const pts = [
@@ -1528,12 +1631,12 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
       [-20, 0, 40],
     ];
     const boundsFrom = (d) => {
-      overview(probe.position, baseAngle - userAngle, 0.27, d);
-      probe.lookAt(HOME);
-      probe.updateMatrixWorld();
+      overview(fitCamera.position, baseAngle - userAngle, 0.27, d);
+      fitCamera.lookAt(HOME);
+      fitCamera.updateMatrixWorld();
       let bounds = [1e9, 1e9, -1e9, -1e9];
       for (const p of pts) {
-        tmp.set(...p).project(probe);
+        tmp.set(...p).project(fitCamera);
         const x = (tmp.x * 0.5 + 0.5) * width,
           y = (0.5 - tmp.y * 0.5) * height;
         bounds = [
@@ -1749,21 +1852,21 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
   function chooseSky() {
     if (arrival !== null) {
       const dawn = smooth(...timing.sunrise, arrival);
-      blendSky(skyGoal, SKIES.night, SKIES.hero, dawn);
+      blendSky(skyGoal, skies.night, skies.hero, dawn);
       sunGoal.set(0.72, mix(-0.06, 0.17, dawn), -0.66);
       lightFrom.set(0.66, 0.55, 0.42);
     } else if (walkAge === null) {
-      blendSky(skyGoal, SKIES.hero, SKIES.hero, 0);
+      blendSky(skyGoal, skies.hero, skies.hero, 0);
       sunGoal.set(0.72, 0.17, -0.66);
-      lightFrom.set(0.66, 0.55, 0.42);
+      lightFrom.set(...(finish ? [0.72, 0.52, 0.5] : [0.66, 0.55, 0.42]));
     } else {
       const span = Math.max(1, plan.retireAge - plan.firstAge),
         rest = Math.max(1, plan.lastAge - plan.retireAge);
       const isWorking = walkAge < plan.retireAge;
       const t = isWorking ? (walkAge - plan.firstAge) / span : (walkAge - plan.retireAge) / rest;
-      if (isWorking) blendSky(skyGoal, SKIES.dawn, SKIES.day, smooth(0, 0.8, t));
-      else if (t < 0.6) blendSky(skyGoal, SKIES.day, SKIES.sunset, smooth(0.1, 0.6, t));
-      else blendSky(skyGoal, SKIES.sunset, SKIES.night, smooth(0.62, 0.92, t));
+      if (isWorking) blendSky(skyGoal, skies.dawn, skies.day, smooth(0, 0.8, t));
+      else if (t < 0.6) blendSky(skyGoal, skies.day, skies.sunset, smooth(0.1, 0.6, t));
+      else blendSky(skyGoal, skies.sunset, skies.night, smooth(0.62, 0.92, t));
       const arc = isWorking ? t * 0.45 : 0.45 + t * 0.55;
       const high = Math.sin(clamp(arc * 1.25 + 0.08, 0, 1) * Math.PI);
       sunGoal.set(mix(0.5, 1, arc), Math.max(high * 0.42 + 0.02, -0.1), -0.55);
@@ -1772,7 +1875,7 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     }
     sunGoal.normalize();
     if (storm > 0.001 || stormGoal)
-      blendSky(skyGoal, blendSky(skyTemp, skyGoal, skyGoal, 0), SKIES.storm, storm);
+      blendSky(skyGoal, blendSky(skyTemp, skyGoal, skyGoal, 0), skies.storm, storm);
   }
 
   function drawMirror() {
@@ -1798,14 +1901,14 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     // Too small to miss in a phone's reflection. Shadows are drawn along with it, and need them.
     const left = small && !renderer.shadowMap.needsUpdate ? tiny.filter((m) => m.visible) : [];
     for (const m of left) m.visible = false;
-    sea.visible = rain.visible = sheet.mesh.visible = false;
+    sea.visible = boat.wake.visible = rain.visible = sheet.mesh.visible = false;
     sky.position.copy(mirrorCamera.position);
     renderer.clippingPlanes = [cut];
     renderer.setRenderTarget(mirror);
     renderer.render(scene, mirrorCamera);
     renderer.setRenderTarget(null);
     renderer.clippingPlanes = [];
-    sea.visible = true;
+    sea.visible = boat.wake.visible = true;
     rain.visible = isRaining;
     sheet.mesh.visible = hasSheet;
     for (const m of left) m.visible = true;
@@ -1845,6 +1948,9 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     shared.uSunDir.value.lerp(sunGoal, ease(1.6)).normalize();
     shared.uStars.value = skyNow.stars;
     shared.uStorm.value = storm;
+    shared.uPhoto.value = skyNow.photo;
+    shared.uDaylight.value = skyNow.daylight;
+    if (probe) probe.intensity = 0.5 * skyNow.photo;
     if (storm > 0.7 && !still && time > nextFlash) {
       shared.uFlash.value = 1;
       nextFlash = time + 6 + Math.random() * 7;
@@ -1869,6 +1975,8 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     seaUniforms.uFog.value.set(scene.fog.near, scene.fog.far);
     for (const m of ranges) {
       m.scale.setScalar(Math.max(1, reach));
+      // Low on the horizon, so the sky photo shows.
+      if (finish) m.scale.y *= 0.3;
       m.position.set(eye.x, 0, eye.z);
     }
     landUniforms.uNight.value = night;
@@ -1876,12 +1984,14 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     lampUniforms.uGlow.value = mix(0.5, 1, night);
     M.window.emissiveIntensity = mix(0.18, 1.5, Math.max(night, storm * 0.6));
     for (const r of ranges) r.material.color.copy(skyNow.ground).lerp(skyNow.low, r.userData.haze);
+    if (finish)
+      for (const r of ranges) r.material.color.lerp(tmpColor.set('#8f7394'), 0.55 * skyNow.photo);
     for (const c of clouds) {
       c.position.x += c.userData.speed * dt * (still ? 0 : 1 + storm * 5);
       if (c.position.x > 190) c.position.x = -190;
       c.material.color
         .copy(skyNow.low)
-        .lerp(SKIES.day.sun, 0.5 * (1 - night) * (1 - storm))
+        .lerp(skies.day.sun, 0.5 * (1 - night) * (1 - storm))
         .multiplyScalar(mix(1, 0.62, storm));
       // Clouds between the camera and the island thin out.
       const side =
@@ -1890,7 +2000,8 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
       c.material.opacity =
         mix(0.6, walkAge === null ? 0.14 : 0.1, smooth(-12, 28, side)) *
         mix(1, 1.35, storm) *
-        mix(1, 0.5, night);
+        mix(1, 0.5, night) *
+        (finish ? 0.55 * smooth(10, -20, side) : 1);
     }
 
     const lasts = plan.shortAge === null;
@@ -1910,17 +2021,7 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     flag.scale.setScalar(mix(flag.scale.x, 0.95, ease(10)));
     hoop.scale.y = mix(hoop.scale.y, 1, ease(10));
     haloMaterial.opacity = 0.16 + 0.05 * Math.sin(time * 1.6);
-    const bt = time * 0.02 + 0.4;
-    boat.position.set(
-      -30 + Math.sin(bt * 2) * 46,
-      Math.sin(time * 1.1) * 0.25 * (1 + storm * 2) - 0.2,
-      62 + Math.cos(bt * 3) * 5,
-    );
-    boat.rotation.set(
-      Math.sin(time * 0.9) * 0.05 * (1 + storm * 3),
-      Math.cos(bt * 2) > 0 ? 0.1 : Math.PI + 0.1,
-      Math.sin(time * 1.2) * 0.04,
-    );
+    boat.update(time, storm, Math.max(0.1, 1 - night * 0.9 - storm * 0.45));
     birdsOut = mix(birdsOut, storm < 0.5 && night < 0.6 ? 1 : 0, ease(1.5));
     birds.update(time, { lighthouse: lighthouse.position, boat: boat.position }, eye, birdsOut);
     smoke.forEach((s, i) => {
@@ -2011,7 +2112,7 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     }
     eyeGoal.y = Math.max(eyeGoal.y, heightAt(eyeGoal.x, eyeGoal.z) + 3.5, 2.5);
     if (snapNext) {
-      if (still) {
+      if (still || jumpNext) {
         eye.copy(eyeGoal);
         look.copy(lookGoal);
       } else {
@@ -2022,7 +2123,7 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
       offset[1] = offY;
       blendSky(skyNow, blendSky(skyTemp, skyGoal, skyGoal, 0), skyGoal, 1);
       shared.uSunDir.value.copy(sunGoal);
-      snapNext = false;
+      snapNext = jumpNext = false;
     }
     if (arrival !== null) placeArrivalCamera(offX, offY);
     intro = Math.min(1, intro + dt / 4);
@@ -2108,6 +2209,47 @@ export function createWorld(canvas, { still = false, small = false } = {}) {
     /** Fewer things to tap, for small screens. */
     setSimple(on) {
       isSimple = on;
+    },
+    /** Skips to the end of any changes under way. */
+    settle() {
+      morph = homePop = intro = 1;
+      finishMorph();
+      snapNext = jumpNext = true;
+      wake();
+    },
+    /**
+     * Milliseconds to draw one frame, waiting for the graphics chip to finish each.
+     *
+     * @param {number} tooSlow Gives up early past this.
+     */
+    timeFrame(tooSlow) {
+      const gl = renderer.getContext(),
+        pixel = new Uint8Array(4),
+        times = [];
+      api.settle();
+      for (let i = 0; i < 10; i++) {
+        const begin = performance.now();
+        api.step(0.016);
+        api.draw();
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        times.push(performance.now() - begin);
+        if (i > 2 && times[i] > tooSlow * 3) break;
+      }
+      // The first few wake the chip up.
+      const last = times.slice(-5).sort((a, b) => a - b);
+      snapNext = true;
+      jumpNext = false;
+      intro = still ? 1 : 0;
+      return last[last.length >> 1];
+    },
+    /** Lets go of the graphics chip, so another island can take over. */
+    dispose() {
+      renderer.dispose();
+      renderer.forceContextLoss();
+    },
+    /** True when the full look has had to give up a lot of sharpness and still falls behind. */
+    get isStruggling() {
+      return Boolean(finish) && level > 1;
     },
     /** How far the island and the hiker have been turned, in radians. */
     get turned() {
