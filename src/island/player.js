@@ -39,7 +39,7 @@ export function saveTune(storage, id) {
  * sound is worked out on the device, so there's nothing to download.
  *
  * @param {Storage|undefined} storage
- * @returns {{setStorm: (isOn: boolean) => void, needsTap: () => Promise<boolean>, turnOff: () => void, swell: () => void, sayWelcome: () => void}}
+ * @returns {{setStorm: (isOn: boolean) => void, needsTap: () => Promise<boolean>, turnOff: () => void, swell: () => void, sayWelcome: () => void, playFanfare: () => void, stopFanfare: () => void}}
  *   `needsTap` tells whether the browser is holding the music back until a tap.
  */
 export function createPlayer(storage) {
@@ -58,6 +58,8 @@ export function createPlayer(storage) {
       turnOff() {},
       swell() {},
       sayWelcome() {},
+      playFanfare() {},
+      stopFanfare() {},
     };
 
   const button = byId('music');
@@ -181,6 +183,13 @@ export function createPlayer(storage) {
     /** Says "Welcome to Retirement Island", if the music is on. */
     sayWelcome() {
       if (welcome && music?.playing) music.say(welcome);
+    },
+    /** For going through the gate, if the music is on. The tune starts over after it. */
+    playFanfare() {
+      if (music?.playing) music.playFanfare();
+    },
+    stopFanfare() {
+      music?.stopFanfare();
     },
     /** A deep swell under the music, for the gate opening. */
     swell() {

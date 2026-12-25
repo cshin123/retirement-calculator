@@ -1,4 +1,4 @@
-import { pitch, TUNES } from './tunes.js';
+import { FANFARE, pitch, TUNES } from './tunes.js';
 
 // Every sound is made in the browser, so there's nothing to download.
 
@@ -57,7 +57,8 @@ export function createMusic(out) {
     bar = 0,
     nextBar = 0,
     timer = 0,
-    band = null;
+    band = null,
+    fanfare = null;
 
   // The sea: soft noise that swells and falls on two slow, unmatched cycles.
   const noise = buffer(6, 2, (d) => {
@@ -147,6 +148,16 @@ export function createMusic(out) {
     ['triangle', 1, 0.35, 0.7],
   ];
 
+  const BRASS = [
+    ['sawtooth', 0.997, 0.4],
+    ['sawtooth', 1.003, 0.4],
+    ['triangle', 1, 0.3],
+  ];
+  const DRUM = [
+    ['sine', 1, 0.9, 0.35],
+    ['sine', 1.5, 0.3, 0.2],
+  ];
+
   // Plucked strings: a burst of noise going round a loop as long as one wave.
   const strings = new Map();
   function pluck(frequency, at, level, to) {
@@ -200,6 +211,34 @@ export function createMusic(out) {
     o.start(at);
     o.stop(at + 0.5);
     o.onended = () => g.disconnect();
+  }
+
+  /** A brass section on one note: it opens up bright, then mellows. */
+  function brass(frequency, at, length, level, to) {
+    const bell = filter('lowpass', frequency, to);
+    bell.Q.value = 0.8;
+    bell.frequency.setValueAtTime(frequency * 1.2, at);
+    bell.frequency.linearRampToValueAtTime(Math.min(7000, frequency * 6), at + 0.07);
+    bell.frequency.setTargetAtTime(Math.min(4500, frequency * 3.2), at + 0.09, 0.25);
+    note(frequency, at, length, level, bell, BRASS, 0.035, Math.min(0.5, 0.12 + length * 0.2));
+  }
+  function drum(at, level, to) {
+    note(pitch('D2'), at, 0.9, level, to, DRUM, 0.004, 0.4);
+    thump(at, level * 0.8, to);
+  }
+  /** Air rushing up to a crash, then ringing out. */
+  function cymbal(at, level, to) {
+    const s = out.createBufferSource(),
+      g = gain(0, to);
+    s.buffer = rain.buffer;
+    s.loop = true;
+    g.gain.setValueAtTime(0.0001, at - 0.55);
+    g.gain.exponentialRampToValueAtTime(level, at);
+    g.gain.setTargetAtTime(0, at + 0.02, 0.6);
+    s.connect(filter('highpass', 4200, g));
+    s.start(at - 0.55);
+    s.stop(at + 4);
+    s.onended = () => g.disconnect();
   }
 
   function playBar(t, number, at) {
@@ -274,44 +313,77 @@ export function createMusic(out) {
     param.setTargetAtTime(value, now, seconds);
   };
 
+  /** Fades out whatever is playing. */
+  function stopBand() {
+    const old = band;
+    if (!old) return;
+    for (const b of Object.values(old)) slide(b.gain, 0, 0.25);
+    setTimeout(() => Object.values(old).forEach((b) => b.disconnect()), 6000);
+    band = null;
+  }
+  function startBand(at) {
+    band = {
+      low: bus(0.9),
+      pad: bus(0.9, 0.7),
+      keys: bus(1, 0.6, 0.35),
+      strings: bus(0.7, 0.35),
+      lead: bus(1, 0.7, 0.8),
+      beat: bus(1, 0.15),
+    };
+    bar = 0;
+    nextBar = at;
+    schedule(out.currentTime + 2.5);
+  }
+
   return {
     schedule,
     get playing() {
       return Object.keys(TUNES).find((k) => TUNES[k] === tune) ?? '';
     },
     play(id) {
-      const old = band;
       clearInterval(timer);
-      if (old) {
-        for (const b of Object.values(old)) slide(b.gain, 0, 0.25);
-        setTimeout(() => Object.values(old).forEach((b) => b.disconnect()), 6000);
-      }
-      band = null;
+      stopBand();
       tune = TUNES[id] ?? null;
       if (!tune) {
         slide(master.gain, 0, 0.3);
         return;
       }
-      band = {
-        low: bus(0.9),
-        pad: bus(0.9, 0.7),
-        keys: bus(1, 0.6, 0.35),
-        strings: bus(0.7, 0.35),
-        lead: bus(1, 0.7, 0.8),
-        beat: bus(1, 0.15),
-      };
       echo.delayTime.value = (0.75 * 60) / tune.bpm;
       slide(seaLevel.gain, tune.waves, 0.8);
       slide(master.gain, 1.1, 0.4);
-      bar = 0;
-      nextBar = out.currentTime + 0.15;
-      schedule(out.currentTime + 2.5);
+      startBand(out.currentTime + 0.15);
       if (
         out.resume &&
         out.state !== undefined &&
         !(typeof OfflineAudioContext !== 'undefined' && out instanceof OfflineAudioContext)
       )
         timer = setInterval(() => schedule(out.currentTime + 2.5), 400);
+    },
+    /** Brass, drums and cymbals. The tune makes way, and starts over once they're done. */
+    playFanfare() {
+      if (!tune) return;
+      const beat = 60 / FANFARE.bpm,
+        first = out.currentTime + FANFARE.pickup * beat;
+      const hall = bus(0.85, 0.8);
+      fanfare = hall;
+      const play = (notes, level) => {
+        for (const [at, names, beats] of notes)
+          for (const name of names.split(' '))
+            brass(pitch(name), first + at * beat, beats * beat * 0.92, level, hall);
+      };
+      stopBand();
+      play(FANFARE.trumpets, 0.17);
+      play(FANFARE.horns, 0.12);
+      for (const [at, level] of FANFARE.drums) drum(first + at * beat, level * 0.6, hall);
+      for (const [at, level] of FANFARE.cymbals) cymbal(first + at * beat, level, hall);
+      startBand(first + FANFARE.beats * beat);
+    },
+    /** Cuts the fanfare short and goes straight to the tune. */
+    stopFanfare() {
+      if (!fanfare) return;
+      slide(fanfare.gain, 0, 0.15);
+      fanfare = null;
+      if (tune && nextBar > out.currentTime + 1) nextBar = out.currentTime + 0.4;
     },
     /** A low chord and a rush of air that build and fall away, for the gate opening. */
     swell() {
