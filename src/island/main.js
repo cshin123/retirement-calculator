@@ -24,7 +24,7 @@ import { Entrance, hasEntered } from './entrance.js';
 import { loadFinish } from './finish.js';
 import { buildForm, makeBoxesEasyToFill, readBox, syncForm } from './form.js';
 import { createLabels } from './labels.js';
-import { FRAME_LIMIT_MS, rememberSlow, wantsSimple } from './look-choice.js';
+import { FRAME_LIMIT_MS, pickLook, rememberSlow, settledLook } from './look-choice.js';
 import { FIRST_LOOKS } from './looks.js';
 import { pickHtml, tappedValue } from './pick.js';
 import { analyzeMoving, milestones, planOnIsland } from './plans.js';
@@ -780,8 +780,9 @@ function drawFrame(seconds) {
 }
 
 let lastTick = 0;
-/** Set once this device has shown it needs the simple look next time. */
+/** Set once this device has shown it needs the simple look next time, or it isn't in question. */
 let isMarkedSlow = false;
+let isFullLook = false;
 function tick(now) {
   requestAnimationFrame(tick);
   const seconds = Math.min(0.5, (now - lastTick) / 1_000);
@@ -832,12 +833,16 @@ function keepsUp(candidate) {
 /** The full look where it runs smoothly, and the simple one everywhere else. */
 async function chooseWorld() {
   const { search } = window.location;
-  const isAsked = new URLSearchParams(search).has('look');
   const storage = browserStorage();
-  if (wantsSimple({ storage, device: navigator, search, now: Date.now() })) return makeWorld();
+  const settled = settledLook({ storage, search, now: Date.now() });
+  if (settled === 'simple') return makeWorld();
   const photos = await getPhotos();
   const full = photos && makeWorld(photos);
-  if (full && (isAsked || keepsUp(full))) return full;
+  if (full && (settled || keepsUp(full))) {
+    isMarkedSlow = Boolean(settled);
+    isFullLook = true;
+    return full;
+  }
   if (full) {
     rememberSlow(storage, Date.now());
     full.dispose();
@@ -847,10 +852,26 @@ async function chooseWorld() {
   return makeWorld();
 }
 
+/** The switch between the two looks. The island has to be built again, so it loads the page anew. */
+function offerOtherLook() {
+  const button = byId('look');
+  button.textContent = isFullLook ? 'Old look' : 'New look';
+  button.setAttribute('aria-label', `Switch to the ${isFullLook ? 'old' : 'new'} look`);
+  button.hidden = false;
+  button.addEventListener('click', () => {
+    pickLook(browserStorage(), isFullLook ? 'simple' : 'full');
+    const address = new URL(window.location.href);
+    // Said in the address too, for browsers that won't store it.
+    address.searchParams.set('look', isFullLook ? 'simple' : 'full');
+    window.location.replace(address);
+  });
+}
+
 function startIsland() {
   world.setSimple(phone.matches);
   editor = new Editor(world, browserStorage());
   listenToIsland();
+  offerOtherLook();
 }
 
 /** People who asked for less motion go straight to the island. */

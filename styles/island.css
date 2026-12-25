@@ -243,6 +243,7 @@ button {
 }
 #clear,
 #hiker,
+#look,
 #earliest {
   background: var(--deep);
   border-color: var(--deep);
@@ -261,6 +262,7 @@ button {
 }
 #actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
   margin: auto 10px 12px;

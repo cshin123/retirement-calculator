@@ -1838,6 +1838,8 @@ export function createWorld(canvas, { still = false, small = false, finish = nul
     stormGoal = 0,
     nextFlash = 3,
     level = 0,
+    /** How often frames come slower than about 22 a second at the lowest detail, up to 1. */
+    behind = 0,
     slow = 0,
     frames = 0,
     dprCap = small ? 1.5 : 2;
@@ -2165,6 +2167,7 @@ export function createWorld(canvas, { still = false, small = false, finish = nul
 
   /** Drops detail on phones that can't keep up. */
   function watchSpeed(dt) {
+    if (level > 2 && dt < 0.4) behind = mix(behind, dt > 0.045 ? 1 : 0, 0.02);
     if (frames < 45 || level > 2 || dt > 0.4) return;
     slow = mix(slow, dt > 0.027 ? 1 : 0, 0.05);
     if (slow < 0.62) return;
@@ -2227,7 +2230,7 @@ export function createWorld(canvas, { still = false, small = false, finish = nul
         pixel = new Uint8Array(4),
         times = [];
       api.settle();
-      for (let i = 0; i < 10; i++) {
+      for (let i = 0; i < 16; i++) {
         const begin = performance.now();
         api.step(0.016);
         api.draw();
@@ -2247,9 +2250,9 @@ export function createWorld(canvas, { still = false, small = false, finish = nul
       renderer.dispose();
       renderer.forceContextLoss();
     },
-    /** True when the full look has had to give up a lot of sharpness and still falls behind. */
+    /** True when the full look has given up all the sharpness it can and still stutters. */
     get isStruggling() {
-      return Boolean(finish) && level > 1;
+      return Boolean(finish) && behind > 0.6;
     },
     /** How far the island and the hiker have been turned, in radians. */
     get turned() {

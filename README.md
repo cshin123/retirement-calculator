@@ -41,7 +41,7 @@ python3 -m http.server 8000
 
 Then open http://localhost:8000, or http://localhost:8000/3d/ for the island.
 
-The 3D page draws a few frames behind its loading screen. Where they come fast enough, it shows the full look, with photo textures and light from a real sunset. Phones that can't keep up get a simpler look that runs smoothly. Add `?look=full` or `?look=simple` to the address to pick one.
+The 3D page draws a few frames behind its loading screen. Unless they're hopelessly slow, it shows the full look, with photo textures and light from a real sunset, and lowers the sharpness if it has to. Phones that still stutter get a simpler look on the next visit. The **New look** or **Old look** button switches between them and remembers the choice. Adding `?look=full` or `?look=simple` to the address does it for one visit.
 
 The photos in `assets/island/` are from [Poly Haven](https://polyhaven.com) (The Sky Is On Fire, Rock 05, Aerial Grass Rock, Sandstone Cracks and Brown Planks 04), which are free for any use under CC0. They were resized and evened out.
 
