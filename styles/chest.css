@@ -1,0 +1,252 @@
+/* The way into the 3D version: a treasure chest with the island inside. Everything it does on
+   opening is a transition to the look under .is-open, so a picture of the page taken early
+   already shows it open. */
+.chest {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 8px 4px 2px;
+  border-radius: 16px;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.chest svg {
+  position: relative;
+  z-index: 1;
+  width: 92px;
+  height: 80px;
+  overflow: visible;
+}
+
+.chest svg * {
+  transform-box: view-box;
+}
+
+.chest-words {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  line-height: 1.25;
+}
+
+.chest-words b {
+  font:
+    600 22px/1.15 Gabarito,
+    Figtree,
+    system-ui,
+    sans-serif;
+}
+
+.chest-words span {
+  font-size: 15px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Light from the chest that spreads over the page. */
+.chest-light {
+  position: absolute;
+  z-index: 0;
+  top: 46%;
+  left: 48px;
+  width: 1500px;
+  height: 1500px;
+  margin: -750px 0 0 -750px;
+  border-radius: 50%;
+  background: radial-gradient(#fff8e0 0, #ffe2a0f2 9%, #ffc861b8 22%, #ffb04a59 42%, #ffb04a00 68%);
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.04);
+  transition:
+    transform 0.9s cubic-bezier(0.5, 0, 0.3, 1) 0.4s,
+    opacity 0.3s 0.4s;
+}
+
+.chest-inside {
+  opacity: 0;
+  transform: scaleY(0.75);
+  transform-origin: 60px 56px;
+  transition:
+    transform 0.3s ease-out 0.16s,
+    opacity 0.1s 0.1s;
+}
+
+.chest-glow {
+  opacity: 0.85;
+  transform-origin: 60px 54px;
+  transition: transform 0.5s ease-out 0.15s;
+}
+
+.chest-island {
+  transform: translateY(50px) scale(0.8);
+  transform-origin: 60px 60px;
+  transition: transform 0.7s cubic-bezier(0.3, 1.5, 0.5, 1) 0.24s;
+}
+
+.chest-rays {
+  opacity: 0;
+  transform: scale(0.2);
+  transform-origin: 60px 54px;
+  transition:
+    transform 0.7s ease-out 0.24s,
+    opacity 0.3s 0.24s;
+}
+
+.chest-lid {
+  transform-origin: 60px 15px;
+  transition:
+    transform 0.26s ease-in,
+    opacity 0.05s 0.24s;
+}
+
+.chest-lock {
+  transform-origin: 60px 63px;
+  transition: transform 0.3s ease-in;
+}
+
+.chest-sparks path {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.chest.is-open .chest-light {
+  opacity: 1;
+  transform: none;
+}
+
+.chest.is-open .chest-inside {
+  opacity: 1;
+  transform: scaleY(1.12);
+}
+
+.chest.is-open .chest-glow {
+  transform: scale(1.15, 1.7);
+}
+
+.chest.is-open .chest-island {
+  transform: translateY(-10px) scale(1.12);
+}
+
+.chest.is-open .chest-rays {
+  opacity: 0.55;
+  transform: none;
+}
+
+.chest.is-open .chest-lid {
+  opacity: 0;
+  transform: scaleY(0.05);
+}
+
+.chest.is-open .chest-lock {
+  transform: translateY(4px) rotate(14deg);
+}
+
+/* Now and then something inside wants out. */
+@media (prefers-reduced-motion: no-preference) {
+  .chest:not(.is-open) svg {
+    animation: chest-hop 5s 1.5s infinite;
+    transform-origin: 50% 95%;
+  }
+
+  .chest:not(.is-open) .chest-lid {
+    animation: chest-peek 5s 1.5s infinite;
+  }
+
+  .chest-sparks path {
+    animation: chest-twinkle 2.6s infinite;
+  }
+
+  .chest-sparks path:nth-child(2) {
+    animation-delay: -0.9s;
+  }
+
+  .chest-sparks path:nth-child(3) {
+    animation-delay: -1.7s;
+  }
+}
+
+@media (hover: hover) {
+  .chest:not(.is-open):hover .chest-lid {
+    animation: none;
+    transform: translateY(-7px) rotate(-3deg);
+  }
+}
+
+@keyframes chest-hop {
+  0%,
+  70%,
+  100% {
+    transform: none;
+  }
+
+  73%,
+  81% {
+    transform: rotate(-3deg);
+  }
+
+  77%,
+  85% {
+    transform: rotate(3deg);
+  }
+}
+
+@keyframes chest-peek {
+  0%,
+  70%,
+  96%,
+  100% {
+    transform: none;
+  }
+
+  76%,
+  88% {
+    transform: translateY(-8px) rotate(-3deg);
+  }
+
+  82% {
+    transform: translateY(-4px) rotate(2deg);
+  }
+}
+
+@keyframes chest-twinkle {
+  0%,
+  100% {
+    opacity: 0.2;
+    transform: scale(0.5);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chest,
+  .chest * {
+    transition: none;
+  }
+}
+
+/* Keeps the link beside it on the same line. */
+@media (max-width: 380px) {
+  .chest {
+    gap: 8px;
+    padding-inline: 0;
+  }
+
+  .chest svg {
+    width: 78px;
+    height: 68px;
+  }
+
+  .chest-light {
+    left: 39px;
+  }
+
+  .chest-words b {
+    font-size: 20px;
+  }
+}

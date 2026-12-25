@@ -16,6 +16,7 @@ import {
   retiringWhen,
   stepsHeading,
 } from '../wording.js';
+import { createScreenKeeper } from './awake.js';
 import { cardFor } from './cards.js';
 import { fillTrack, listenToDials } from './dials.js';
 import { Editor } from './editor.js';
@@ -25,6 +26,7 @@ import { createLabels } from './labels.js';
 import { pickHtml, tappedValue } from './pick.js';
 import { analyzeMoving, milestones, planOnIsland } from './plans.js';
 import { createPlayer } from './player.js';
+import { tourLines } from './tour.js';
 import { walkInWords } from './walk.js';
 import { createWorld } from './world.js';
 
@@ -68,6 +70,7 @@ const phone = window.matchMedia('(max-width: 859px)');
 const isStill = prefersLessMotion();
 const store = new Store(browserStorage());
 const labels = createLabels(byId('labels'));
+const keepScreenOn = createScreenKeeper(navigator);
 
 /** @type {ReturnType<typeof createWorld>|null} Null where the browser can't draw 3D. */
 let world = null;
@@ -777,6 +780,7 @@ function tick(now) {
   requestAnimationFrame(tick);
   const seconds = Math.min(0.5, (now - lastTick) / 1_000);
   lastTick = now;
+  keepScreenOn(Boolean(entrance?.isPlaying || world.isPlaying));
   if (document.body.classList.contains('filling') || !world.needsFrame) return;
   drawFrame(Math.min(seconds, 0.06));
   world.watchSpeed(seconds);
@@ -804,7 +808,14 @@ function startIsland() {
 /** People who asked for less motion go straight to the island. */
 function startEntrance(page) {
   if (isStill) return;
-  entrance = new Entrance({ world, player, storage: browserStorage(), onEnd: layout });
+  entrance = new Entrance({
+    world,
+    player,
+    storage: browserStorage(),
+    getTour: () =>
+      tourLines({ lasts: shown.result.shortAge === null, ownsHome: analysis.ownsHome }),
+    onEnd: layout,
+  });
   byId('replay-entrance').hidden = false;
   byId('replay-entrance').addEventListener('click', () => {
     setStorm(null);

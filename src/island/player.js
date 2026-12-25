@@ -10,7 +10,15 @@ const OFF = { name: 'Off', about: 'No sound' };
 const STORAGE_KEY = 'island-tune';
 /** A browser that allows sound straight away does so within this long. */
 const ALLOWED_WITHIN_MS = 500;
-const WELCOME_URL = new URL('../../assets/welcome.mp3', import.meta.url);
+/** What the narrator can say. Each one is a recording in `assets/`. */
+export const RECORDINGS = [
+  'welcome',
+  'hiker',
+  'mountain',
+  'lighthouse-reached',
+  'lighthouse-missed',
+  'house',
+];
 const FIRST_TUNE = 'sunset';
 /** The taps and keys after which browsers allow sound. */
 const ALLOWING_EVENTS = ['pointerup', 'click', 'keydown'];
@@ -39,7 +47,7 @@ export function saveTune(storage, id) {
  * sound is worked out on the device, so there's nothing to download.
  *
  * @param {Storage|undefined} storage
- * @returns {{setStorm: (isOn: boolean) => void, needsTap: () => Promise<boolean>, turnOff: () => void, sayWelcome: () => void, waitAtGate: () => void, playFanfare: (leadIn: number) => void, stopFanfare: () => void}}
+ * @returns {{setStorm: (isOn: boolean) => void, needsTap: () => Promise<boolean>, turnOff: () => void, say: (id: string) => void, stopTalking: () => void, waitAtGate: () => void, playFanfare: (leadIn: number) => void, stopFanfare: () => void}}
  *   `needsTap` tells whether the browser is holding the music back until a tap.
  */
 export function createPlayer(storage) {
@@ -50,7 +58,7 @@ export function createPlayer(storage) {
   let isOff = false;
   /** True once something has played, so the browser has allowed sound. */
   let hasBegun = false;
-  let welcome = null;
+  const recordings = new Map();
   /** When the fanfare's first big chord is due, on the page's clock. */
   let fanfareDue = 0;
   if (!Sound)
@@ -58,7 +66,8 @@ export function createPlayer(storage) {
       setStorm() {},
       needsTap: async () => false,
       turnOff() {},
-      sayWelcome() {},
+      say() {},
+      stopTalking() {},
       waitAtGate() {},
       playFanfare() {},
       stopFanfare() {},
@@ -138,11 +147,12 @@ export function createPlayer(storage) {
     allow();
   }
 
-  /** The narrator's welcome. Without it, the words on the screen still say it. */
-  async function loadWelcome() {
+  /** Loads one of the narrator's lines. Without it, the words on the screen still say it. */
+  async function loadRecording(id) {
     try {
-      const response = await fetch(WELCOME_URL);
-      if (response.ok) welcome = await speaker.decodeAudioData(await response.arrayBuffer());
+      const response = await fetch(new URL(`../../assets/${id}.mp3`, import.meta.url));
+      if (!response.ok) return;
+      recordings.set(id, await speaker.decodeAudioData(await response.arrayBuffer()));
     } catch {
       // It didn't load, or the browser can't play it.
     }
@@ -153,7 +163,7 @@ export function createPlayer(storage) {
   const firstTune = loadTune(storage);
   if (firstTune) {
     playWhenAllowed(firstTune);
-    loadWelcome();
+    RECORDINGS.forEach(loadRecording);
   }
   button.addEventListener('click', () => dialog.showModal());
   dialog.addEventListener('click', ({ target }) => {
@@ -187,9 +197,12 @@ export function createPlayer(storage) {
       saveTune(storage, '');
       play('');
     },
-    /** Says "Welcome to Retirement Island", if the music is on. */
-    sayWelcome() {
-      if (welcome && music?.playing) music.say(welcome);
+    /** Plays one of the narrator's lines, if the music is on. */
+    say(id) {
+      if (recordings.has(id) && music?.playing) music.say(recordings.get(id));
+    },
+    stopTalking() {
+      music?.stopVoice();
     },
     /** Keeps the tune for later, so only the sea is heard. */
     waitAtGate() {

@@ -1094,6 +1094,30 @@ a {
     opacity: 0;
   }
 }
+#tour-line {
+  position: absolute;
+  inset: auto 16px max(84px, calc(env(safe-area-inset-bottom) + 68px));
+  width: fit-content;
+  max-width: 34em;
+  margin: 0 auto;
+  padding: 12px 20px;
+  border-radius: 18px;
+  background: #0d383fd9;
+  color: #fff;
+  font-size: clamp(17px, 1.6vw, 21px);
+  line-height: 1.4;
+  text-align: center;
+  text-wrap: balance;
+  opacity: 0;
+  translate: 0 10px;
+  transition:
+    opacity 0.45s,
+    translate 0.45s;
+}
+#tour-line.on {
+  opacity: 1;
+  translate: 0;
+}
 /* Coming from the main page, a picture of it stays up until the island is ready. */
 .from-page #loading {
   background: var(--page) 0 0/100% 100%;

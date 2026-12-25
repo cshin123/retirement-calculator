@@ -11,9 +11,9 @@ export const ARRIVAL = {
   fireworks: 13.2,
   /** As the fanfare melts into the tune. */
   welcome: 13.6,
-  settles: [37.5, 42],
-  controlsReturn: 41,
-  end: 42,
+  settles: [38.8, 43.5],
+  controlsReturn: 42.5,
+  end: 43.5,
 };
 
 /** For anyone who opens the 3D page again: no gate, just the island rising. */
@@ -112,7 +112,7 @@ export function planFlight({ home, angle, approach, sunkenBy }, sights) {
     closeTo(30.2, lighthouse, 46, 4.0, 3),
     closeTo(32.2, lighthouse, 42, 4.4, 4),
     closeTo(35.2, house, 40, 5.75, 9),
-    closeTo(37.2, house, 38, 6.05, 11),
+    closeTo(38.4, house, 38, 6.05, 11),
     around(ARRIVAL.end, home, Math.PI * 2, 70, 17),
   ];
   const line = (pick) => stops.map((stop) => [stop.time, pick(stop)]);

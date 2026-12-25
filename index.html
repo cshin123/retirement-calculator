@@ -15,6 +15,7 @@
       href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Gabarito:wght@500;600;700&display=swap"
     />
     <link rel="stylesheet" href="styles/main.css" />
+    <link rel="stylesheet" href="styles/chest.css" />
     <link rel="stylesheet" href="styles/opening.css" />
     <script src="src/ui/opening-check.js"></script>
     <script type="module" src="src/main.js"></script>
@@ -67,7 +68,116 @@
           <h1>How soon can you retire, and will the money last?</h1>
           <div class="hero-buttons">
             <button class="button primary" id="start-guide"></button>
-            <a class="button" id="open-3d" href="3d/">See it in 3D</a>
+            <a class="chest" id="open-3d" href="3d/">
+              <span class="chest-light" aria-hidden="true"></span>
+              <svg viewBox="0 0 120 104" aria-hidden="true">
+                <defs>
+                  <linearGradient id="chest-wood" x2="0" y2="1">
+                    <stop stop-color="#a8643a" />
+                    <stop offset="1" stop-color="#6f3b24" />
+                  </linearGradient>
+                  <linearGradient id="chest-gold" x2="0" y2="1">
+                    <stop stop-color="#ffe3a0" />
+                    <stop offset="0.5" stop-color="#f6b84a" />
+                    <stop offset="1" stop-color="#c97f22" />
+                  </linearGradient>
+                  <radialGradient id="chest-glow">
+                    <stop stop-color="#fff6d8" />
+                    <stop offset="0.5" stop-color="#ffd46b" />
+                    <stop offset="1" stop-color="#ffb13d" stop-opacity="0" />
+                  </radialGradient>
+                  <clipPath id="chest-mouth"><path d="M-40-90h200V60H-40z" /></clipPath>
+                </defs>
+                <ellipse cx="60" cy="97" rx="50" ry="5" fill="#0b2e33" opacity="0.22" />
+                <g class="chest-rays" fill="#ffd98a">
+                  <path d="M60 54L-14 6L6-14Z" />
+                  <path d="M60 54L22-34L44-40Z" />
+                  <path d="M60 54L76-40L98-34Z" />
+                  <path d="M60 54L114-14L134 6Z" />
+                </g>
+                <path
+                  class="chest-inside"
+                  d="M17 56V38C17 22 34 16 60 16S103 22 103 38V56Z"
+                  fill="#4a2418"
+                  stroke="url(#chest-gold)"
+                  stroke-width="4"
+                />
+                <ellipse
+                  class="chest-glow"
+                  cx="60"
+                  cy="54"
+                  rx="50"
+                  ry="17"
+                  fill="url(#chest-glow)"
+                />
+                <g clip-path="url(#chest-mouth)">
+                  <g class="chest-island">
+                    <path
+                      d="M22 62C34 50 40 46 48 32L56 18L66 30C74 42 86 48 98 62Z"
+                      fill="#1d6b57"
+                    />
+                    <path d="M56 18L48 32L53 30L57 35L61 30L66 30Z" fill="#fff6e6" />
+                    <path d="M56 19V5" stroke="#0b2e33" stroke-width="1.6" />
+                    <path d="M56 5L68 9L56 13Z" fill="#e2492b" />
+                    <path d="M82 54L83.5 36H89.500L91 54Z" fill="#fff6e6" />
+                    <path d="M83 42H90L90.5 48H82.500Z M83.5 36L86.5 30L89.5 36Z" fill="#e2492b" />
+                    <path d="M34 54V47H45V54Z" fill="#fff6e6" />
+                    <path d="M32 48L39.5 41L47 48Z" fill="#e2492b" />
+                  </g>
+                </g>
+                <g class="chest-lid">
+                  <path
+                    d="M13 55V40C13 22 32 15 60 15S107 22 107 40V55Z"
+                    fill="url(#chest-wood)"
+                    stroke="#54291a"
+                    stroke-width="2"
+                  />
+                  <path
+                    d="M15 39C34 33 86 33 105 39"
+                    fill="none"
+                    stroke="#54291a"
+                    stroke-width="1.6"
+                  />
+                  <path
+                    d="M25 55V23.500L35 19V55ZM85 55V19L95 23.500V55ZM12 48H108V56H12Z"
+                    fill="url(#chest-gold)"
+                  />
+                </g>
+                <path
+                  d="M14 57H106V88C106 92 103 95 99 95H21C17 95 14 92 14 88Z"
+                  fill="url(#chest-wood)"
+                  stroke="#54291a"
+                  stroke-width="2"
+                />
+                <path d="M16 70H104M16 82H104" stroke="#54291a" stroke-width="1.6" />
+                <path
+                  d="M12 56H108V63H12ZM25 63H35V95H25ZM85 63H95V95H85Z"
+                  fill="url(#chest-gold)"
+                />
+                <g class="chest-lock">
+                  <rect
+                    x="50"
+                    y="51"
+                    width="20"
+                    height="24"
+                    rx="5"
+                    fill="url(#chest-gold)"
+                    stroke="#8a5215"
+                    stroke-width="1.5"
+                  />
+                  <path
+                    d="M60 58a3.4 3.4 0 012 6.200L63 70H57L58 64.200A3.4 3.4 0 0160 58Z"
+                    fill="#54291a"
+                  />
+                </g>
+                <g class="chest-sparks" fill="#fff3c4">
+                  <path d="M8 24l2.5 6.500L17 33l-6.5 2.500L8 42l-2.5-6.500L-1 33l6.5-2.500z" />
+                  <path d="M110 10l2 5l5 2l-5 2l-2 5l-2-5l-5-2l5-2z" />
+                  <path d="M92-2l1.5 4L97.5 3.500L93.5 5L92 9L90.5 5L86.5 3.500L90.5 2z" />
+                </g>
+              </svg>
+              <span class="chest-words"><b>See it in 3D</b><span>Open the chest</span></span>
+            </a>
             <button class="plain" id="open-tour">How to use this</button>
           </div>
           <div class="hero" id="result" aria-live="polite">

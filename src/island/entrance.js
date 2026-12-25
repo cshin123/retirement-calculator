@@ -32,6 +32,7 @@ export class Entrance {
   #world;
   #player;
   #storage;
+  #getTour;
   #onEnd;
   #timer = 0;
   /** What's still to come on the flight, and when. */
@@ -39,11 +40,19 @@ export class Entrance {
   /** 'gate', 'flight', or null once the controls are back. */
   #stage = null;
 
-  /** @param {{world: object, player: object, storage?: Storage, onEnd: () => void}} parts */
-  constructor({ world, player, storage, onEnd }) {
+  /**
+   * @param {object} parts
+   * @param {object} parts.world
+   * @param {object} parts.player
+   * @param {Storage} [parts.storage]
+   * @param {() => import('./tour.js').TourLine[]} parts.getTour What to say on the way around.
+   * @param {() => void} parts.onEnd
+   */
+  constructor({ world, player, storage, getTour, onEnd }) {
     this.#world = world;
     this.#player = player;
     this.#storage = storage;
+    this.#getTour = getTour;
     this.#onEnd = onEnd;
     byId('enter').addEventListener('click', () => this.#openGate());
     byId('enter-quietly').addEventListener('click', () => {
@@ -103,8 +112,21 @@ export class Entrance {
   }
 
   #welcome() {
-    this.#player.sayWelcome();
+    this.#player.say('welcome');
     document.body.classList.add('welcoming');
+  }
+
+  #cuesFor({ at, seconds, id, text }) {
+    const caption = byId('tour-line');
+    const begin = () => {
+      this.#player.say(id);
+      caption.textContent = text;
+      caption.classList.add('on');
+    };
+    return [
+      { at, play: begin },
+      { at: at + seconds, play: () => caption.classList.remove('on') },
+    ];
   }
 
   #offerToEnter() {
@@ -116,7 +138,10 @@ export class Entrance {
     if (this.#stage !== 'gate') return;
     clearTimeout(this.#timer);
     rememberEntering(this.#storage);
-    this.#cues = [{ at: ARRIVAL.welcome, play: () => this.#welcome() }];
+    this.#cues = [
+      { at: ARRIVAL.welcome, play: () => this.#welcome() },
+      ...this.#getTour().flatMap((line) => this.#cuesFor(line)),
+    ];
     this.#world.openGate();
     this.#player.playFanfare(ARRIVAL.fanfare);
     this.#show('flight');
@@ -127,6 +152,7 @@ export class Entrance {
     this.#openGate();
     this.#cues = [];
     this.#player.stopFanfare();
+    this.#player.stopTalking();
     this.#world.skipArrival();
   }
 
@@ -136,6 +162,7 @@ export class Entrance {
     classList.toggle('arriving', stage !== null);
     classList.toggle('at-gate', stage === 'gate');
     classList.remove('welcoming');
+    byId('tour-line').classList.remove('on');
     byId('entrance').hidden = stage === null;
     byId('enter-choices').hidden = true;
     byId('skip-entrance').hidden = stage !== 'flight';

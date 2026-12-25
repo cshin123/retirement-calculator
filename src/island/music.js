@@ -60,7 +60,8 @@ export function createMusic(out) {
     band = null,
     fanfare = null,
     drone = null,
-    isAtGate = false;
+    isAtGate = false,
+    voice = null;
 
   // The sea: soft noise that swells and falls on two slow, unmatched cycles.
   const noise = buffer(6, 2, (d) => {
@@ -481,17 +482,24 @@ export function createMusic(out) {
     /** Plays a recorded voice, with the music turned down under it. */
     say(recording) {
       if (!tune) return;
-      const voice = out.createBufferSource();
+      voice?.stop();
+      const line = out.createBufferSource();
       const level = gain(1.15, limit);
       level.connect(gain(0.12, roomIn));
-      voice.buffer = recording;
-      voice.connect(level);
+      line.buffer = recording;
+      line.connect(level);
+      voice = line;
       slide(master.gain, 0.42, 0.18);
-      voice.start(out.currentTime + 0.25);
-      voice.onended = () => {
+      line.start(out.currentTime + 0.25);
+      line.onended = () => {
         level.disconnect();
+        if (voice !== line) return;
+        voice = null;
         if (tune) slide(master.gain, 1.1, 0.7);
       };
+    },
+    stopVoice() {
+      voice?.stop();
     },
     /** A storm muffles the music and brings rain. */
     storm(isOn) {

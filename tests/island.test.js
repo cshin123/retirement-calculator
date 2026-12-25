@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { statSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { comparePlans, RISKS, risksFor } from '../src/analysis.js';
 import {
@@ -9,13 +10,15 @@ import {
   risenBy,
   SHORT_ARRIVAL,
 } from '../src/island/arrival.js';
+import { createScreenKeeper } from '../src/island/awake.js';
 import { cardFor } from '../src/island/cards.js';
 import { hasEntered } from '../src/island/entrance.js';
 import { FIRST_LOOKS, loadLooks, randomizeLook, saveLooks } from '../src/island/looks.js';
 import { analyzeMoving, milestones, planOnIsland } from '../src/island/plans.js';
 import { track } from '../src/island/math.js';
-import { loadTune, saveTune } from '../src/island/player.js';
+import { loadTune, RECORDINGS, saveTune } from '../src/island/player.js';
 import { FANFARE, pitch, TUNES } from '../src/island/tunes.js';
+import { tourLines } from '../src/island/tour.js';
 import { walkInWords } from '../src/island/walk.js';
 import { waysToAdjust } from '../src/suggestions.js';
 import { analyzeWith, memoryStorage } from './support/household.js';
@@ -274,6 +277,104 @@ describe('the way in', () => {
     assert.equal(hasEntered(memoryStorage()), false);
     assert.equal(hasEntered(undefined), false);
     assert.equal(hasEntered(memoryStorage({ 'island-entered': '1' })), true);
+  });
+});
+
+describe('keeping the screen on', () => {
+  const settle = () =>
+    new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+  function fakeDevice() {
+    const locks = [];
+    const request = async () => {
+      const lock = {
+        released: false,
+        async release() {
+          lock.released = true;
+        },
+      };
+      locks.push(lock);
+      return lock;
+    };
+    return { locks, wakeLock: { request } };
+  }
+
+  it('asks once while something plays, and lets go after', async () => {
+    const device = fakeDevice();
+    const keepScreenOn = createScreenKeeper(device);
+    for (let frame = 0; frame < 5; frame++) keepScreenOn(true);
+    await settle();
+    keepScreenOn(true);
+    assert.equal(device.locks.length, 1);
+    assert.equal(device.locks[0].released, false);
+    keepScreenOn(false);
+    assert.equal(device.locks[0].released, true);
+  });
+
+  it('asks again after the page was hidden, and lets go of an answer that comes late', async () => {
+    const device = fakeDevice();
+    const keepScreenOn = createScreenKeeper(device);
+    keepScreenOn(true);
+    await settle();
+    device.locks[0].released = true;
+    keepScreenOn(true);
+    keepScreenOn(false);
+    await settle();
+    assert.equal(device.locks.length, 2);
+    assert.equal(device.locks[1].released, true);
+  });
+
+  it('stops asking where it is refused, and does nothing where it is missing', async () => {
+    let asked = 0;
+    const request = async () => {
+      asked++;
+      throw new Error('Low battery');
+    };
+    const keepScreenOn = createScreenKeeper({ wakeLock: { request } });
+    keepScreenOn(true);
+    await settle();
+    keepScreenOn(true);
+    await settle();
+    assert.equal(asked, 1);
+    createScreenKeeper({})(true);
+  });
+});
+
+describe('the narrator', () => {
+  const plans = [true, false].flatMap((lasts) =>
+    [true, false].map((ownsHome) => ({ lasts, ownsHome })),
+  );
+
+  it('has one thing to say at a time, between the welcome and the controls', () => {
+    for (const plan of plans) {
+      let quietFrom = ARRIVAL.welcome + 3.5;
+      for (const { at, seconds } of tourLines(plan)) {
+        assert.ok(at >= quietFrom);
+        quietFrom = at + seconds;
+      }
+      assert.ok(quietFrom < ARRIVAL.controlsReturn);
+    }
+  });
+
+  it('has a recording for every line, which fits the time it gets', () => {
+    for (const { id, seconds } of plans.flatMap(tourLines)) {
+      assert.ok(RECORDINGS.includes(id));
+      // The recordings are 64 kilobits a second.
+      const { size } = statSync(new URL(`../assets/${id}.mp3`, import.meta.url));
+      assert.ok(size / 8_000 + 0.25 < seconds, id);
+    }
+  });
+
+  it('only says the money makes it when it does', () => {
+    const textFor = (plan) =>
+      tourLines(plan)
+        .map(({ text }) => text)
+        .join(' ');
+    assert.match(textFor({ lasts: true, ownsHome: true }), /makes it all the way/);
+    assert.match(textFor({ lasts: false, ownsHome: true }), /runs out before/);
+    assert.doesNotMatch(textFor({ lasts: false, ownsHome: true }), /makes it all the way/);
+    assert.doesNotMatch(textFor({ lasts: true, ownsHome: false }), /sell/);
   });
 });
 
