@@ -334,6 +334,21 @@ export function createMusic(out) {
       air.stop(at + 5.1);
       air.onended = () => level.disconnect();
     },
+    /** Plays a recorded voice, with the music turned down under it. */
+    say(recording) {
+      if (!tune) return;
+      const voice = out.createBufferSource();
+      const level = gain(1.15, limit);
+      level.connect(gain(0.12, roomIn));
+      voice.buffer = recording;
+      voice.connect(level);
+      slide(master.gain, 0.42, 0.18);
+      voice.start(out.currentTime + 0.25);
+      voice.onended = () => {
+        level.disconnect();
+        if (tune) slide(master.gain, 1.1, 0.7);
+      };
+    },
     /** A storm muffles the music and brings rain. */
     storm(isOn) {
       slide(tone.frequency, isOn ? 1100 : 9000, 0.9);

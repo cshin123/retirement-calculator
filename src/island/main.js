@@ -5,6 +5,7 @@ import { findNotices } from '../notices.js';
 import { Store } from '../store.js';
 import { waysToAdjust, waysToRetireSooner } from '../suggestions.js';
 import { browserStorage, byId, prefersLessMotion } from '../ui/dom.js';
+import { takePicture } from '../ui/picture.js';
 import {
   compareInWords,
   earliestText,
@@ -33,6 +34,7 @@ const SETTLE_MS = { typing: 160, slider: 220, button: 350 };
 const WALK_SPEED = { usual: 2.1, nearRetirement: 0.75 };
 /** How far down to swipe a sheet to put it away. */
 const SWIPE_PX = 36;
+const FONTS_WAIT_MS = 1_500;
 
 const TABS = [
   { id: 'plan', name: 'Plan', title: '', icon: 'M5 21V4M5 4h12l-3 4 3 4H5' },
@@ -739,7 +741,6 @@ function listenToPage() {
   document.fonts?.ready.then(() => {
     updateLabels();
     layout();
-    world?.setSigns(signs);
   });
 }
 
@@ -801,7 +802,7 @@ function startIsland() {
 }
 
 /** People who asked for less motion go straight to the island. */
-function startEntrance() {
+function startEntrance(page) {
   if (isStill) return;
   entrance = new Entrance({ world, player, storage: browserStorage(), onEnd: layout });
   byId('replay-entrance').hidden = false;
@@ -809,12 +810,39 @@ function startEntrance() {
     setStorm(null);
     entrance.replay();
   });
-  entrance.start();
+  entrance.start(page);
 }
 
-function startDrawing() {
+/** The picture of the main page that "See it in 3D" leaves, if that's how they got here. */
+async function cameFromPage() {
+  const picture = takePicture();
+  if (!picture) return undefined;
+  const image = new Image();
+  image.src = picture;
+  try {
+    await image.decode();
+    return image;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Fonts change the signs, so it's best to have them first, but not to wait long. */
+const fontsReady = () =>
+  Promise.race([
+    document.fonts?.ready,
+    new Promise((resolve) => {
+      setTimeout(resolve, FONTS_WAIT_MS);
+    }),
+  ]);
+
+async function startDrawing() {
   layout();
-  startEntrance();
+  const [page] = await Promise.all([cameFromPage(), fontsReady()]);
+  world.setSigns(signs);
+  world.step(0);
+  world.warmUp();
+  startEntrance(page);
   requestAnimationFrame((now) => {
     lastTick = now;
     tick(now);
@@ -823,6 +851,7 @@ function startDrawing() {
 }
 
 function showWithoutIsland() {
+  document.documentElement.classList.remove('from-page');
   byId('loading').textContent = 'This browser can’t draw 3D. The numbers still work.';
   byId('loading').classList.add('failed');
   byId('walk').hidden = true;

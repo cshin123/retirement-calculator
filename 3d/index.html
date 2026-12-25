@@ -17,11 +17,12 @@
     />
     <link rel="stylesheet" href="../styles/island.css" />
     <link rel="modulepreload" href="../vendor/three-0.160.0/three.module.min.js" />
+    <script src="../src/island/picture-check.js"></script>
     <script type="module" src="../src/island/main.js"></script>
   </head>
   <body>
     <canvas id="view" tabindex="0" role="img" aria-label="Your savings drawn as an island"></canvas>
-    <div id="loading">Raising the island…</div>
+    <div id="loading"><span id="loading-text">Raising the island…</span></div>
     <div id="labels"></div>
     <div id="ui">
       <header id="top">
@@ -169,6 +170,7 @@
         <p>Retirement island</p>
         <p>A walk through your whole plan</p>
       </div>
+      <p id="welcome">Welcome to Retirement Island</p>
       <div id="enter-choices" hidden>
         <button class="pill" id="enter">Enter the island</button>
         <button class="text" id="enter-quietly">Enter without music</button>
