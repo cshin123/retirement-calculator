@@ -76,27 +76,42 @@ export function comparePlans({ household, housePlan, ownsHome, result, earliest 
 
 /** @typedef {ReturnType<typeof comparePlans>} PlanComparison */
 
-/** Things that could go wrong, and how many years later each makes retirement. */
+/**
+ * Something that could go wrong.
+ *
+ * @typedef {object} Risk
+ * @property {string} name
+ * @property {(household: Household) => Partial<Household>} change
+ * @property {(household: Household) => boolean} [applies] Left out if it always does.
+ */
+
+/** @type {Risk[]} */
+export const RISKS = [
+  {
+    name: 'Social Security cut 22% from late 2032',
+    change: () => ({ stress: { benefitCut: true } }),
+    applies: ({ ss }) => ss > 0,
+  },
+  { name: 'Returns one point lower every year', change: (household) => withReturns(household, -1) },
+  { name: 'Inflation one point higher every year', change: ({ infl }) => ({ infl: infl + 1 }) },
+  { name: 'Three years of assisted living', change: () => ({ stress: { assistedLiving: true } }) },
+  { name: 'Living five years longer than planned', change: ({ end }) => ({ end: end + 5 }) },
+  {
+    name: 'Health costs before 65 are 50% higher',
+    change: () => ({ stress: { earlyHealthFactor: 1.5 } }),
+    applies: ({ age }) => age < 65,
+  },
+];
+
+export const risksFor = (household) =>
+  RISKS.filter(({ applies }) => !applies || applies(household));
+
+/** How many years later each risk makes retirement, worst first. */
 export function measureRisks({ household, housePlan, earliest }) {
   if (earliest === null) return [];
-  const risks = [
-    household.ss > 0 && {
-      name: 'Social Security cut 22% from late 2032',
-      change: { stress: { benefitCut: true } },
-    },
-    { name: 'Returns one point lower every year', change: withReturns(household, -1) },
-    { name: 'Inflation one point higher every year', change: { infl: household.infl + 1 } },
-    { name: 'Three years of assisted living', change: { stress: { assistedLiving: true } } },
-    { name: 'Living five years longer than planned', change: { end: household.end + 5 } },
-    household.age < 65 && {
-      name: 'Health costs before 65 are 50% higher',
-      change: { stress: { earlyHealthFactor: 1.5 } },
-    },
-  ].filter(Boolean);
-
-  return risks
+  return risksFor(household)
     .map(({ name, change }) => {
-      const later = earliestAge({ ...household, ...change }, housePlan);
+      const later = earliestAge({ ...household, ...change(household) }, housePlan);
       return { name, delay: later === null ? Infinity : Math.max(0, later - earliest) };
     })
     .sort((a, b) => (a.delay === b.delay ? 0 : b.delay - a.delay));

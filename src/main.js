@@ -10,7 +10,7 @@ import {
 } from './fields.js';
 import { HOUSE_PLANS, Store } from './store.js';
 import { waysToAdjust, waysToRetireSooner } from './suggestions.js';
-import { byId, onArrowKeys, prefersLessMotion } from './ui/dom.js';
+import { browserStorage, byId, onArrowKeys, prefersLessMotion } from './ui/dom.js';
 import { buildForm, showError, syncForm } from './ui/form.js';
 import { Guide } from './ui/guide.js';
 import { Hill } from './ui/hill.js';
@@ -30,15 +30,6 @@ import { questionsAsText, resultsAsText } from './wording.js';
 
 /** Wait after a slider stops before updating the rest of the page. */
 const SETTLE_MS = 180;
-
-/** The browser's storage, or nothing where the browser blocks it. */
-function browserStorage() {
-  try {
-    return window.localStorage;
-  } catch {
-    return undefined;
-  }
-}
 
 const store = new Store(browserStorage());
 let hill;
