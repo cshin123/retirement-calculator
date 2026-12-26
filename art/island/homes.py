@@ -153,6 +153,7 @@ def gable_roof(m, w, depth, rise, y, color, over=0.45):
     """A roof with its ridge along x. The walls' tops are at `y`, `depth` apart."""
     run = depth / 2 + over
     full = rise * run / (depth / 2)
+    y += 0.2  # so it lies on the walls, not in them
     base = m.move.copy()
     for turn in (0, math.pi):
         m.move = base @ place(0, y - (full - rise), 0, turn)
@@ -371,7 +372,7 @@ def cottage():
             window(m, 0.95, 1.2, 0, 1.45, shutters=True)
     # Dormers, with their own little roofs.
     for x in (-1.9, 1.9):
-        m.move = base @ place(-0.8 + x, y + h + 0.42, 1.12)
+        m.move = base @ place(-0.8 + x, y + h + 0.64, 1.12)
         m.box(1.15, 1.15, 1.7, 0, 0.45, -0.6, CREAM, WOOD, 0.02)
         for s in (-1, 1):
             m.box(0.12, 1.15, 0.12, s * 0.56, 0.45, 0.24, WHITE, WOOD, 0.02)

@@ -33,8 +33,14 @@ const colors = (isSmall) => `
   vec3 bump,bump2;
   vec4 cliff=cliffAt(vW,w,.052,bump);
   ${isSmall ? 'vec4 far=vec4(.5);bump2=vec3(0.);' : 'vec4 far=cliffAt(vW+3.,w,.0135,bump2);'}
-  vec3 photo=(texture2D(tRock,vW.zy*.11).rgb*w.x+texture2D(tRock,vW.xy*.11).rgb*w.y)*2.;
-  vec3 turf=texture2D(tGround,vW.xz*.11).rgb*2.,turf2=texture2D(tGround,vW.xz*.031+.37).rgb*2.;
+  ${
+    isSmall
+      ? `vec3 photo=texture2D(tRock,vec2(vW.x+vW.z,vW.y)*.09).rgb*2.;
+  vec3 turf=texture2D(tGround,vW.xz*.11).rgb*2.,turf2=vec3(.8+.4*n4);`
+      : `vec3 photo=(texture2D(tRock,vW.zy*.11).rgb*w.x+texture2D(tRock,vW.xy*.11).rgb*w.y)*2.;
+  vec3 turf=texture2D(tGround,vW.xz*.11).rgb*2.,turf2=texture2D(tGround,vW.xz*.031+.37).rgb*2.;`
+  }
+  vec4 pebbles=texture2D(tCliff,vW.xz*.16);
   float grain=dot(photo,vec3(.33))-1.;
 
   // Rock: grey and warm beds, darker in the cracks, stained where water runs down.
@@ -57,7 +63,7 @@ const colors = (isSmall) => `
   // Loose stones gather below the cliffs, on slopes too steep for grass.
   float scree=smoothstep(.14,.22,steep+(n2-.5)*.1)*(1.-smoothstep(.27,.36,steep+(cliff.z-.5)*.1))
     *smoothstep(4.,9.,vW.y+(n1-.5)*6.)*smoothstep(.35,.6,n1*.5+n4*.6);
-  vec3 stones=vec3(.33,.275,.23)*(.45+1.1*texture2D(tCliff,vW.xz*.16).z)*mix(vec3(1.),turf,.5);
+  vec3 stones=vec3(.33,.275,.23)*(.45+1.1*pebbles.z)*mix(vec3(1.),turf,.5);
   vec3 col=mix(mix(grass,stones,scree),stone,rock);
   float moss=smoothstep(.62,.4,steep)*smoothstep(.48,.68,cliff.z*.5+n2*.35+turf2.r*.15)*smoothstep(24.,9.,vW.y)*rock;
   col=mix(col,grass*1.1,moss*.75);
@@ -87,7 +93,7 @@ const colors = (isSmall) => `
   float edge=off+(vn(vW.xz*2.1)-.5)*.42+(vn(vW.xz*6.)-.5)*.16;
   float trail=smoothstep(.98,.80,edge)*step(uTrail.x,tx)*step(tx,uTrail.y)*smoothstep(.1,.4,vW.y);
   vec3 earth=mix(vec3(.47,.30,.165),vec3(.60,.52,.41),step(uWork,(tx-uTrail.x)/(uTrail.y-uTrail.x)));
-  earth*=mix(1.,texture2D(tGround,vW.xz*.22).g*2.,.85)*mix(1.,.68,smoothstep(.45,.95,edge))*(.8+.4*n2);
+  earth*=mix(1.,${isSmall ? 'turf.g' : 'texture2D(tGround,vW.xz*.22).g*2.'},.85)*mix(1.,.68,smoothstep(.45,.95,edge))*(.8+.4*n2);
   col=mix(col,earth,trail);
   rock*=1.-trail;gSnow*=1.-trail;
 
@@ -103,7 +109,7 @@ const colors = (isSmall) => `
   float bumpy=rock*(1.-gSnow*.8);
   gN=normalize(wn+(bump*.75+bump2*.6)*bumpy
     +vec3(turf.r-1.,0.,turf2.r-1.)*.3*(1.-rock)*(1.-beach)*(1.-gSnow)
-    +(texture2D(tCliff,vW.xz*.16).xzy*2.-1.)*vec3(.6,0.,.6)*scree*(1.-rock)
+    +(pebbles.xzy*2.-1.)*vec3(.6,0.,.6)*scree*(1.-rock)
     +vec3(.05,0.,.12)*ripple*beach*(1.-gWet));
   diffuseColor.rgb=col;`;
 
@@ -124,6 +130,16 @@ const LIGHTS = `
     reflectedLight.directSpecular+=directLight.color*glint*sunny;
     reflectedLight.indirectSpecular+=ambientLightColor*fres*.22;
   }`;
+
+/** The same land for the reflection in the water, where nobody can make out more than this. */
+const PLAIN = `
+  vec4 face=texture2D(tFace,(vW.xz-uLandBox.xy)/uLandBox.zw);
+  vec3 wn=normalize(vec3(face.x,sqrt(max(.02,1.-dot(face.xy,face.xy))),face.y));
+  float n1=vn(vW.xz*.16+vW.y*.05),steep=1.-wn.y;
+  vec3 col=mix(vec3(.085,.125,.03),vec3(.27,.21,.17)*(.7+.6*vn(vec2(vW.y*.45,3.))),smoothstep(.2,.32,steep+(n1-.5)*.2));
+  col=mix(col,vec3(.55,.41,.26),smoothstep(2.7,1.5,vW.y)*smoothstep(.48,.3,steep));
+  col=mix(col,vec3(.8,.83,.9),smoothstep(22.,33.,vW.y+(n1-.5)*8.)*smoothstep(.6,.4,steep));
+  diffuseColor.rgb=col*(.3+.7*face.w);`;
 
 /**
  * @param {object} options
@@ -171,6 +187,24 @@ export function createLand({ photos, terrain, uniforms, shore, isSmall }) {
   const land = new T.Mesh(terrain.ground, material);
   land.castShadow = land.receiveShadow = true;
   land.frustumCulled = false;
+  const plain = new T.MeshLambertMaterial();
+  plain.onBeforeCompile = (shader) => {
+    lift(shader);
+    Object.assign(shader.uniforms, noiseUniform());
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <project_vertex>',
+      '#include <project_vertex>\nvW=transformed;',
+    );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>\nvarying vec3 vW;uniform sampler2D tFace;uniform vec4 uLandBox;${GLSL_NOISE}`,
+      )
+      .replace('#include <color_fragment>', PLAIN);
+  };
+  // Made by the same steps, so the two need telling apart.
+  plain.customProgramCacheKey = () => 'plain-land';
+  land.userData = { full: material, plain };
   land.customDepthMaterial = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
   land.customDepthMaterial.onBeforeCompile = lift;
   return land;

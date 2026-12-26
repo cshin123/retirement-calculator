@@ -11,9 +11,7 @@ import { createBackdrop } from './backdrop.js';
 import { createBirds } from './birds.js';
 import { createBoat } from './boat.js';
 import {
-  boulderShape,
   createStars,
-  createGrass,
   finishPaint,
   GLSL_NOISE,
   noiseUniform,
@@ -30,6 +28,14 @@ import { makeHiker, makePet } from './hiker.js';
 import { homeMaterial } from './homes.js';
 import { createLand } from './land.js';
 import { centerZ, clamp, mix, noise, seeded, smooth } from './math.js';
+import {
+  boulderAt,
+  boulderPaint,
+  boulderShape,
+  createGrass,
+  flowerPaint,
+  flowerShape,
+} from './nature.js';
 import { createSheet } from './sheet.js';
 import { blankSky, blendSky, C, SKIES } from './skies.js';
 import { createTerrain } from './terrain.js';
@@ -198,6 +204,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     uCam: { value: camera.position },
     uFog: { value: new T.Vector2(170, 760) },
     tWaves: { value: photos.waves },
+    tFoam: { value: photos.foam },
     uFacing: { value: new T.Vector2(0, -1) },
     uSwell: { value: 0 },
     tShore: { value: null },
@@ -231,33 +238,22 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
   const tube = (a, b, h, m, x, y, z, n = 12) =>
     mesh(new T.CylinderGeometry(a, b, h, n), m, x, y, z);
   const M = {
-    wall: paint('#e9d9c0'),
     shade: paint('#d9bd98'),
-    roof: paint('#a4472c'),
     wood: paint('#7a4a2c'),
     stone: paint('#a8927f'),
-    dark: paint('#17434a'),
-    coral: paint('#d23f1e'),
     cream: paint('#efe2cc'),
-    skin: paint('#d99a72'),
-    brick: paint('#c9745a'),
-    rail: paint('#23484f'),
-    window: new T.MeshLambertMaterial({
-      color: '#8fc4cf',
-      emissive: '#ffc766',
-      emissiveIntensity: 0.25,
-    }),
   };
-  for (const m of [M.wall, M.shade, M.wood]) finishPaint(m, photos, 'wood');
+  for (const m of [M.shade, M.wood]) finishPaint(m, photos, 'wood');
   finishPaint(M.stone, photos, 'rock');
-  finishPaint(M.roof, photos, 'roof');
   const glowTexture = (() => {
     const c = document.createElement('canvas');
     c.width = c.height = 64;
     const g = c.getContext('2d'),
       r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
     r.addColorStop(0, 'rgba(255,255,255,1)');
-    r.addColorStop(0.25, 'rgba(255,255,255,.55)');
+    // Falls off like light does, so it has no edge.
+    for (let i = 1; i < 12; i++)
+      r.addColorStop(i / 12, `rgba(255,255,255,${(0.9 * (1 - i / 12) ** 3.2).toFixed(3)})`);
     r.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = r;
     g.fillRect(0, 0, 64, 64);
@@ -327,6 +323,8 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     isSmall: small,
   });
   isle.add(forest.mesh);
+  /** Nothing grows through the terrace that the hiker sets out from. */
+  const offTerrace = (x, z) => smooth(4.4, 5.4, Math.hypot(x - X0, z - centerZ(X0)));
   const grass = createGrass({
     time: shared.uTime,
     isSmall: small,
@@ -352,13 +350,15 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
         Math.abs(heightAt(t.x + 1, t.z) - heightAt(t.x - 1, t.z)) +
         Math.abs(heightAt(t.x, t.z + 1) - heightAt(t.x, t.z - 1));
       const clear = smooth(8, 11, Math.hypot(t.x - hx, t.z - hz));
-      const s =
+      let s =
         t.size *
         smooth(2.2, 3.6, y) *
         smooth(t.limit, t.limit - 5, y) *
         (t.isBush ? smooth(7, 4, lean) : smooth(4.4, 2.8, lean)) *
         clear *
         smooth(7, 10, Math.hypot(t.x - X0 - 1, t.z - centerZ(X0) - 9));
+      // One that can hardly grow somewhere doesn't grow there at all.
+      if (s < 0.4 * t.size) s = 0;
       forest.set(i, t.x, y - (t.isBush ? 0.35 : 0.1) * s, t.z, s);
       if (withShade && s > 0.1) dark.push([t.x, t.z, 2.9 * s, 0.55]);
     });
@@ -513,6 +513,22 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
   scene.add(lantern);
   walkers.add(lanternGlow);
   walkers.scale.setScalar(0.95);
+  /** The soft dark patch right under someone's feet. */
+  const footing = (wide, long) => {
+    const patch = new T.Mesh(
+      new T.PlaneGeometry(wide, long).rotateX(-Math.PI / 2),
+      new T.MeshBasicMaterial({
+        map: glowTexture,
+        color: '#1b0f14',
+        transparent: true,
+        opacity: 0.75,
+        depthWrite: false,
+      }),
+    );
+    patch.position.y = 0.035;
+    patch.renderOrder = 1;
+    return patch;
+  };
   isle.add(walkers);
   /** Dresses the hikers. Whoever changed gives a wave. */
   function setLooks(looks, changed = null) {
@@ -523,6 +539,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
       }
       people[i] = makeHiker(look);
       if (changed === i && !still) people[i].wave = 1.5;
+      people[i].group.add(footing(3, 2.6));
       walkers.add(people[i].group);
     });
     if (pet) {
@@ -532,6 +549,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     }
     if (looks[0].pet !== 'none') {
       pet = makePet(looks[0].pet, looks[0].petColor);
+      pet.group.add(footing(1.8, 2.8));
       walkers.add(pet.group);
     }
     shadowDirty = true;
@@ -598,14 +616,8 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
 
   // ---------- lantern posts, boulders and flowers along the path ----------
   const posts = new T.InstancedMesh(photos.homes?.lamp ?? new T.BufferGeometry(), paintwork, 40);
-  const rockMaterial = new T.MeshLambertMaterial();
-  finishPaint(rockMaterial, photos, 'rock');
-  const rocks = new T.InstancedMesh(boulderShape(small), rockMaterial, small ? 260 : 420);
-  const flowers = new T.InstancedMesh(
-    new T.IcosahedronGeometry(0.2, 0),
-    new T.MeshLambertMaterial(),
-    small ? 420 : 760,
-  );
+  const rocks = new T.InstancedMesh(boulderShape(small), boulderPaint(photos), small ? 260 : 420);
+  const flowers = new T.InstancedMesh(flowerShape(), flowerPaint(shared.uTime), small ? 420 : 900);
   const strew = (m, near, far, colors) => {
     m.userData.spots = Array.from({ length: m.count }, (_, i) => {
       const x = mix(X0 - 6, X1 + 4, random()),
@@ -620,7 +632,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
       };
     });
   };
-  strew(rocks, 1.9, 30, ['#a88468', '#8d7363', '#c09a78', '#94806f']);
+  strew(rocks, 2.4, 40, ['#a08672', '#8a7a70', '#b59a80', '#91867e']);
   strew(flowers, 1.4, 10, ['#ffd25e', '#ff8f6b', '#fff3e4', '#f0a3c0', '#ffd25e']);
   for (const m of [posts, rocks, flowers]) {
     m.frustumCulled = false;
@@ -632,7 +644,8 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
   const spin4 = new T.Quaternion(),
     skyward = new T.Vector3(0, 1, 0),
     at3 = new T.Vector3(),
-    size3 = new T.Vector3();
+    size3 = new T.Vector3(),
+    tumble = new T.Euler();
   const place = (m, i, x, y, z, turn, sx, sy) =>
     m.setMatrixAt(
       i,
@@ -651,24 +664,30 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     }
     posts.count = n;
     posts.instanceMatrix.needsUpdate = true;
-    for (const m of [rocks, flowers]) {
-      m.userData.spots.forEach((p, i) => {
-        const y = heightAt(p.x, p.z),
-          ok = m === rocks ? smooth(0.6, 1.4, y) : smooth(1.9, 2.6, y) * smooth(27, 22, y);
-        const s = ok * (m === rocks ? 0.22 + p.size ** 3 * 0.95 : 0.38 + p.size * 0.4) || 0.0001;
-        place(
-          m,
-          i,
-          p.x,
-          y + (m === rocks ? 0 : 0.18 * s),
-          p.z,
-          p.turn,
-          s,
-          s * (m === rocks ? 0.75 : 0.9),
-        );
-      });
-      m.instanceMatrix.needsUpdate = true;
-    }
+    rocks.userData.spots.forEach((p, i) => {
+      const { y, s } = boulderAt(heightAt, p);
+      // Each lies on a different side, so no two look the same.
+      spin4.setFromEuler(tumble.set(p.turn, p.turn * 7, p.turn * 13));
+      size3
+        .set(1 + 0.25 * Math.sin(p.turn * 5), 0.85, 1)
+        .multiplyScalar(Math.max(s * offTerrace(p.x, p.z), 1e-4));
+      rocks.setMatrixAt(i, mat4.compose(at3.set(p.x, y, p.z), spin4, size3));
+    });
+    flowers.userData.spots.forEach((p, i) => {
+      const y = heightAt(p.x, p.z);
+      const steep = Math.hypot(
+        heightAt(p.x + 0.8, p.z) - heightAt(p.x - 0.8, p.z),
+        heightAt(p.x, p.z + 0.8) - heightAt(p.x, p.z - 0.8),
+      );
+      const s =
+        smooth(1.9, 2.6, y) *
+          smooth(27, 22, y) *
+          smooth(1.7, 1, steep) *
+          offTerrace(p.x, p.z) *
+          (0.55 + p.size * 0.45) || 1e-4;
+      place(flowers, i, p.x, y - 0.03, p.z, p.turn, s, s);
+    });
+    rocks.instanceMatrix.needsUpdate = flowers.instanceMatrix.needsUpdate = true;
     signs.children.forEach((s, i) => {
       const x = xOf(signList[i].age),
         z = centerZ(x) - 3.1,
@@ -908,7 +927,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     const isRough = small && morph < 1;
     grass.plant(
       heightAt,
-      (x, z) => smooth(6.2, 7.6, Math.hypot(x - houseX, z - hz)),
+      (x, z) => smooth(6.2, 7.6, Math.hypot(x - houseX, z - hz)) * offTerrace(x, z),
       isRough ? frames % 3 : null,
     );
     if (!isMoving) plantTrees(!isRough);
@@ -919,7 +938,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
         z = centerZ(x) - 1.2,
         y = heightAt(x, z) + 0.35;
       lampPos.set([x, y < 1.4 ? -50 : y, z], i * 3);
-      lampSize[i] = 0.9;
+      lampSize[i] = 0.42;
     }
     lampGeometry.attributes.position.needsUpdate = lampGeometry.attributes.aSize.needsUpdate = true;
     const { retireX, needY } = morphNow,
@@ -1127,7 +1146,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     const thick = (1 / airReach) * settled;
     return {
       air: mix(0.0006, 0.0026, storm) * thick,
-      airLow: mix(0.0009, 0.0024, storm) * thick,
+      airLow: mix(0.0009, 0.0019, storm) * thick,
       grade: settled,
     };
   };
@@ -1149,7 +1168,8 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
       spread: clamp(11 / (0.69 * Math.max(8, eye.distanceTo(gate.group.position))), 0.05, 1.2),
       flash: flashNow(),
       edges: mix(0.42, EDGES, settled),
-      ...airNow(settled),
+      // The air changes while the light hides it.
+      ...airNow(smooth(5.2, 5.35, arrival)),
     });
   }
 
@@ -1281,6 +1301,20 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     tmp = new T.Vector3(),
     tmpColor = new T.Color();
   const HOME = new T.Vector3(4, 13, 0);
+  const eyeSpeed = new T.Vector3(),
+    lookSpeed = new T.Vector3();
+  let shotTime = 0; // how long the camera has been on what `focus` says
+  /** Moves `at` to `goal` in about `weight` seconds, as a spring that never overshoots. */
+  function glideTo(at, goal, speed, weight, dt) {
+    const w = 2 / weight,
+      keep = Math.exp(-w * dt);
+    for (const k of ['x', 'y', 'z']) {
+      const off = at[k] - goal[k],
+        push = (speed[k] + w * off) * dt;
+      speed[k] = (speed[k] - w * push) * keep;
+      at[k] = goal[k] + (off + push) * keep;
+    }
+  }
   let focus = null; // what a card is about: { kind, index }
   let snapNext = true,
     jumpNext = false; // to go straight there, not fly in
@@ -1597,7 +1631,9 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     sky.position.copy(mirrorCamera.position);
     renderer.clippingPlanes = [cut];
     renderer.setRenderTarget(mirror);
+    land.material = land.userData.plain;
     renderer.render(scene, mirrorCamera);
+    land.material = land.userData.full;
     renderer.setRenderTarget(null);
     renderer.clippingPlanes = [];
     sea.visible = boat.wake.visible = true;
@@ -1667,7 +1703,8 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     seaUniforms.uFog.value.set(200 * reach, 900 * reach);
     landUniforms.uNight.value = night;
     landUniforms.uTowardSun.value.copy(sun.position).normalize();
-    lampUniforms.uGlow.value = mix(0.5, 1, night);
+    lampUniforms.uGlow.value = mix(0, 0.8, night);
+    lamps.visible = night > 0.02;
     homeUniforms.uLit.value = mix(0.5 * skyNow.gold + 0.05, 1.5, Math.max(night, storm * 0.7));
     backdrop.light(skyNow.sun, skyNow.fill, sun.intensity);
     if (shared.uGateNight.value > 0)
@@ -1729,7 +1766,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     rain.visible = storm > 0.05 && !still;
 
     placeWalkers(time, dt);
-    lantern.intensity = mix(0, 70, Math.max(night, storm * 0.5));
+    lantern.intensity = mix(0, 38, Math.max(night, storm * 0.5));
     lightArrival();
     lanternGlow.material.opacity = mix(0, 0.75, night);
     if (fire.visible) {
@@ -1764,9 +1801,15 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
       offY = height / 2 - (free.y + free.h / 2);
     } else if (focus) {
       const [p, d] = focusSpot(),
-        a = -0.32 + userAngle,
-        t = 0.24 + userTilt * 0.8,
-        far = d * clamp(userZoom, 0.5, 1.5) * Math.max(1, (0.62 * height) / free.h);
+        // A slow push in that goes on for as long as you look.
+        held = still ? 1 : 1 - Math.exp(-(shotTime += dt) / 7),
+        a = -0.32 + 0.16 * (held - 0.6) + 0.05 * held * Math.sin(time * 0.16) + userAngle,
+        t = 0.24 - 0.05 * held + userTilt * 0.8,
+        far =
+          d *
+          mix(1.1, 0.93, held) *
+          clamp(userZoom, 0.5, 1.5) *
+          Math.max(1, (0.62 * height) / free.h);
       lookGoal.copy(p);
       eyeGoal.set(
         p.x + Math.sin(a) * Math.cos(t) * far,
@@ -1820,20 +1863,36 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     softness = level > 0 ? 0 : mix(softness, arrival === null ? isClose : 0, ease(2.2));
     sharpAt.copy(walkAge !== null || editing !== null ? walkerAt : lookGoal);
     intro = Math.min(1, intro + dt / 4);
-    const pace = still ? 1 : 1 - Math.exp(-dt * mix(0.5, 3.4, smooth(0, 1, intro)));
-    if (arrival === null) {
-      eye.lerp(eyeGoal, pace);
-      look.lerp(lookGoal, pace);
+    if (still && arrival === null) {
+      eye.copy(eyeGoal);
+      look.copy(lookGoal);
+      offset[0] = offX;
+      offset[1] = offY;
+    } else if (arrival === null) {
+      // Like a camera on a crane: it's heavy, so it starts gently as well as stopping gently.
+      const weight = fingers.size ? 0.16 : mix(1.7, 0.5, smooth(0, 1, intro));
+      glideTo(eye, eyeGoal, eyeSpeed, weight, dt);
+      glideTo(look, lookGoal, lookSpeed, weight * 0.9, dt);
+      const pace = 1 - Math.exp(-dt / (weight * 0.7));
       offset[0] = mix(offset[0], offX, pace);
       offset[1] = mix(offset[1], offY, pace);
+    } else {
+      eyeSpeed.set(0, 0, 0);
+      lookSpeed.set(0, 0, 0);
     }
     eye.y = Math.max(eye.y, heightAt(eye.x, eye.z) + isle.position.y + 2.5);
     camera.position.copy(eye);
     camera.lookAt(look);
+    if (!still && arrival === null) {
+      // Nobody holds a camera perfectly still.
+      camera.rotateX(0.0011 * (Math.sin(time * 0.61) + 0.6 * Math.sin(time * 1.07 + 2)));
+      camera.rotateY(0.0011 * (Math.sin(time * 0.47 + 1) + 0.6 * Math.sin(time * 0.93)));
+    }
     if (arrival !== null && timing === ARRIVAL)
       camera.rotateZ(Math.sin(time * 0.55) * 0.006 * (1 - smooth(5, 9, arrival)));
     camera.setViewOffset(width, height, offset[0], offset[1], width, height);
     camera.updateMatrixWorld();
+    grass.thin(level > 0 || eye.distanceTo(look) > 110);
     const e = camera.matrixWorld.elements,
       flat = Math.hypot(e[8], e[10]) || 1;
     seaUniforms.uFacing.value.set(-e[8] / flat, -e[10] / flat);
@@ -1878,6 +1937,8 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     slow = 0;
     frames = isFarBehind ? 35 : 10;
     dprCap = SHARPNESS[level];
+    // What would be missed the least goes first.
+    flowers.visible = level < 2;
     grass.mesh.visible = level < 3;
     resizeBuffer();
   }
@@ -1988,6 +2049,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
         glide = userAngle = userTilt = 0;
         userZoom = 1;
         intro = Math.max(intro, 0.55);
+        shotTime = 0;
       }
       focus = target;
       wake();

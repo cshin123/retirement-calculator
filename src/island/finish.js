@@ -1,9 +1,9 @@
 import * as T from '../../vendor/three-0.160.0/three.module.min.js';
 import { loadHomes } from './homes.js';
-import { clamp, noise, seeded, smooth } from './math.js';
+import { clamp, seeded } from './math.js';
 
-/* The painted-film finish for the island: light from a photo of a real sunset, photo textures,
-   soft shade in the corners, fuller trees, grass and surf. world.js puts them all together. */
+/* The painted-film finish for the island: its pictures, the light from a real sunset, the sky, the
+   stars and the sea. world.js puts it together with the land, the trees and the houses. */
 
 const ASSETS = new URL('../../assets/island/', import.meta.url);
 
@@ -29,6 +29,7 @@ const PHOTOS = {
   ranges: ['ranges.webp', '#800080'],
   trees: ['trees.webp', '#40603000'],
   treesNormal: ['trees-normal.webp', '#8080ff'],
+  foam: ['foam.webp', '#000000'],
   waves: ['../gate/waves.jpg', '#808080'],
   night: ['../gate/night.webp', '#0c2036'],
 };
@@ -109,7 +110,7 @@ export async function loadPhotos({ isSmall = false } = {}) {
   photos.clouds.wrapT = photos.night.wrapT = T.ClampToEdgeWrapping;
   photos.ranges.wrapS = photos.ranges.wrapT = T.ClampToEdgeWrapping;
   photos.night.wrapS = T.MirroredRepeatWrapping;
-  photos.waves.anisotropy = isSmall ? 2 : 8;
+  photos.foam.anisotropy = photos.waves.anisotropy = isSmall ? 2 : 8;
   const building = loadHomes().then((homes) => {
     photos.homes = homes;
   });
@@ -211,102 +212,11 @@ export const GLSL_SKY = `
     return uGateNight>.005?mix(c,nightSky(d,blur>1.?2.:0.),uGateNight):c;
   }`;
 
-const GLSL_ROCK = `
-  uniform sampler2D tRock,tRockN,tGround;
-  vec3 rockPhoto(vec3 p,vec2 w,float s){
-    return (texture2D(tRock,p.zy*s).rgb*w.x+texture2D(tRock,p.xy*s).rgb*w.y)*2.;}
-  vec3 rockBump(vec3 p,vec2 w,float s){
-    vec2 a=texture2D(tRockN,p.zy*s).xy*2.-1.,b=texture2D(tRockN,p.xy*s).xy*2.-1.;
-    return vec3(b.x*w.y,a.y*w.x+b.y*w.y,a.x*w.x);}`;
-
-export const SHADE = 'attribute float aShade;varying float vShade;';
-
-/** What replaces the colors of the land. Heights and the money lines stay where they were. */
-export function finishLand(shader, photos, { shore, isSmall }) {
-  Object.assign(shader.uniforms, noiseUniform(), {
-    tRock: { value: photos.rock },
-    tRockN: { value: photos.rockNormal },
-    tGround: { value: photos.ground },
-  });
-  shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', `#include <common>\nvarying vec3 vW;varying vec3 vNw;${SHADE}`)
-    .replace(
-      '#include <project_vertex>',
-      '#include <project_vertex>\nvW=transformed;vNw=objectNormal;vShade=aShade;',
-    );
-  shader.fragmentShader = shader.fragmentShader
-    .replace(
-      '#include <common>',
-      `#include <common>
-      varying vec3 vW;varying vec3 vNw;varying float vShade;uniform float uStep,uNight;
-      float gLine;vec3 gN;${GLSL_NOISE}${GLSL_ROCK}`,
-    )
-    .replace(
-      '#include <color_fragment>',
-      `
-      vec3 wn=normalize(vNw);
-      float n1=vn(vW.xz*.16+vW.y*.05),n2=vn(vW.xz*.6+vec2(vW.y*.3)),n4=vn(vW.xz*.045+9.);
-      vec2 w=pow(abs(wn.xz)+.02,vec2(3.));w/=w.x+w.y;
-      float steep=1.-wn.y;
-      vec3 photo=rockPhoto(vW,w,.075);
-      vec3 broad=${isSmall ? 'vec3(.8+.4*n1)' : 'rockPhoto(vW,w,.021)'};
-      float rough=dot(photo,vec3(.33));
-      vec3 turf=texture2D(tGround,vW.xz*.11).rgb*2.;
-      vec3 turf2=texture2D(tGround,vW.xz*.031+.37).rgb*2.;
-
-      float rock=smoothstep(.29,.42,steep+(rough-1.)*.1+(n1-.5)*.16+smoothstep(15.,34.,vW.y)*.16);
-      // Grass: deep in the hollows, sunlit and drier on the rises.
-      vec3 grass=mix(vec3(.052,.13,.032),vec3(.17,.255,.045),smoothstep(.25,.8,n1*.6+n4*.5));
-      grass=mix(grass,vec3(.30,.25,.07),smoothstep(.62,.9,n2*.5+n4*.6)*.5);
-      grass=mix(grass,vec3(.075,.135,.06),smoothstep(12.,26.,vW.y)*.6);
-      grass*=mix(1.,turf.r,.75)*mix(1.,turf2.r,.55);
-      // Rock: slanted beds of warm and cool stone.
-      float bed=vW.y*.42+vW.x*.035+(n1-.5)*1.5+(rough-1.)*.5;
-      float layer=vn(vec2(bed*1.6,3.)),thin=vn(vec2(bed*6.,8.));
-      vec3 stone=mix(vec3(.19,.12,.095),vec3(.47,.285,.18),smoothstep(.2,.8,layer));
-      stone=mix(stone,vec3(.60,.43,.29),smoothstep(.6,.95,thin)*.45);
-      stone*=pow(max(photo,vec3(.02)),vec3(1.15))*mix(vec3(1.),broad,.8);
-      stone=mix(stone,grass*.9,smoothstep(.62,.3,steep)*smoothstep(.9,1.25,turf2.r+n2*.3)*smoothstep(26.,12.,vW.y)*.7);
-      vec3 col=mix(grass,stone,rock);
-      // Sand, darker where the waves reach.
-      float beach=smoothstep(3.1,1.7,vW.y+(n1-.5)*1.7+(turf.r-1.)*.5);
-      vec3 sand=vec3(.78,.52,.27)*mix(1.,turf.g,.55)*(.9+.2*n2);
-      float ripple=sin(vW.y*7.+n1*9.+n2*2.);
-      sand*=1.+.035*ripple;
-      float wet=smoothstep(.95,.25,vW.y+(n2-.5)*.35);
-      sand=mix(sand,vec3(.30,.20,.13),wet*.72);
-      col=mix(col,sand,beach*(1.-rock*.75));
-      float snow=smoothstep(27.,33.5,vW.y+(n1-.5)*9.+(rough-1.)*3.)*smoothstep(.66,.4,steep+(rough-1.)*.16);
-      col=mix(col,vec3(.86,.87,.95),snow);
-      col*=mix(.5,1.,smoothstep(-2.5,.4,vW.y));
-
-      float lv=(vW.y-${shore.toFixed(2)})/uStep;
-      gLine=(1.-smoothstep(.4,1.35,abs(fract(lv+.5)-.5)/max(fwidth(lv),1e-4)))*step(.5,lv)*smoothstep(.5,.12,fwidth(lv));
-      col=mix(col,vec3(1.,.80,.52),gLine*.42);
-
-      // Shade settles in the corners, a little blue, as it does outdoors.
-      col*=mix(vec3(.24,.235,.34),vec3(1.),smoothstep(.0,1.,vShade));
-      vec3 bump=${isSmall ? 'rockBump(vW,w,.034)*1.35' : 'rockBump(vW,w,.075)*.75+rockBump(vW,w,.021)*.9'};
-      float bumpy=rock*(1.-snow*.75);
-      gN=normalize(wn+bump*bumpy+vec3(turf.r-1.,0.,turf2.r-1.)*.32*(1.-rock)*(1.-beach)
-        +vec3(.05,0.,.12)*ripple*beach);
-      diffuseColor.rgb=col;`,
-    )
-    .replace(
-      '#include <normal_fragment_maps>',
-      '#include <normal_fragment_maps>\nnormal=normalize((viewMatrix*vec4(gN,0.)).xyz);',
-    )
-    .replace(
-      '#include <emissivemap_fragment>',
-      '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=vec3(1.,.8,.5)*gLine*uNight*.75;',
-    );
-}
-
 /**
  * Photo grain for painted things, laid on from three sides so nothing needs unwrapping.
  *
  * @param {T.Material} material
- * @param {'wood'|'rock'|'roof'} kind
+ * @param {'wood'|'rock'} kind
  */
 export function finishPaint(material, photos, kind) {
   material.onBeforeCompile = (shader) => {
@@ -325,11 +235,6 @@ export function finishPaint(material, photos, kind) {
         diffuseColor.rgb*=mix(1.,texture2D(tGround,q*.24).b*2.,.85);`,
       rock: `vec2 q=abs(vON.x)>.6?vO.zy:abs(vON.y)>.6?vO.xz:vO.xy;
         diffuseColor.rgb*=texture2D(tRock,q*.16).rgb*2.;`,
-      // Rows of tiles, each a slightly different clay.
-      roof: `vec2 q=abs(vON.x)>.35&&abs(vON.z)<.9?vec2(vO.z,vO.y*1.25):vO.xy;
-        vec2 t=q*vec2(1.7,2.6);t.x+=.5*mod(floor(t.y),2.);vec2 f=fract(t);
-        float r=fract(sin(dot(floor(t),vec2(12.99,78.23)))*43758.5);
-        diffuseColor.rgb*=(.68+.5*r)*mix(.45,1.,smoothstep(0.,.3,f.y))*mix(.7,1.,smoothstep(0.,.12,f.x));`,
     }[kind];
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -339,151 +244,6 @@ export function finishPaint(material, photos, kind) {
       .replace('#include <color_fragment>', `#include <color_fragment>\n{${grain}}`);
   };
   material.customProgramCacheKey = () => `finish-${kind}`;
-}
-
-function buildGeometry({ position, normal, color }) {
-  const g = new T.BufferGeometry();
-  g.setAttribute('position', new T.Float32BufferAttribute(position, 3));
-  g.setAttribute('normal', new T.Float32BufferAttribute(normal, 3));
-  g.setAttribute('color', new T.Float32BufferAttribute(color, 3));
-  return g;
-}
-
-/** Tufts of grass that sway. They thin out by themselves where it's steep, high or sandy. */
-export function createGrass({ time, isSmall, spots }) {
-  const position = [],
-    normal = [],
-    color = [];
-  const random = seeded(17);
-  for (let i = 0; i < 7; i++) {
-    const a = random() * 6.28,
-      x = (random() - 0.5) * 0.9,
-      z = (random() - 0.5) * 0.9,
-      tall = 0.5 + random() * 0.6,
-      lean = (random() - 0.5) * 0.5;
-    const cx = Math.cos(a) * 0.085,
-      cz = Math.sin(a) * 0.085;
-    position.push(x - cx, 0, z - cz, x + cx, 0, z + cz, x + lean, tall, z + lean * 0.6);
-    normal.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
-    color.push(0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 1.7, 1.65, 1.35);
-  }
-  const material = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
-  material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, noiseUniform(), { uTime: time });
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nuniform float uTime;${GLSL_NOISE}`)
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        vec3 root=instanceMatrix[3].xyz;
-        transformed.xz+=position.y*vec2(.3,.16)*(vn(root.xz*.09-uTime*vec2(.7,.35))-.35)*(1.+.3*sin(uTime*3.+root.x*2.));
-        float n1=vn(root.xz*.16+root.y*.05),n4=vn(root.xz*.045+9.);
-        vec3 blade=mix(vec3(.052,.13,.032),vec3(.17,.255,.045),smoothstep(.25,.8,n1*.6+n4*.5));
-        vColor*=mix(blade,vec3(.075,.135,.06),smoothstep(12.,26.,root.y)*.6);`,
-      )
-      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal=vec3(0.,1.,0.);');
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <normal_fragment_begin>',
-      'vec3 normal=normalize(vNormal);',
-    );
-  };
-  const mesh = new T.InstancedMesh(
-    buildGeometry({ position, normal, color }),
-    material,
-    isSmall ? 9000 : 18000,
-  );
-  mesh.receiveShadow = true;
-  mesh.frustumCulled = false;
-  const places = Array.from({ length: mesh.count }, () => ({
-    ...spots(random),
-    turn: random() * 6.28,
-    size: 0.6 + random() * 0.75,
-  }));
-  const matrix = new T.Matrix4();
-  return {
-    mesh,
-    /**
-     * @param {(x: number, z: number) => number} heightAt
-     * @param {(x: number, z: number) => number} isClear From 0, nothing grows here, to 1.
-     * @param {number|null} [third] Plants only every third tuft, starting from this one.
-     */
-    plant(heightAt, isClear, third = null) {
-      for (let i = third ?? 0; i < places.length; i += third === null ? 1 : 3) {
-        const { x, z, turn, size } = places[i];
-        const y = heightAt(x, z);
-        const steep =
-          Math.abs(heightAt(x + 0.8, z) - heightAt(x - 0.8, z)) +
-          Math.abs(heightAt(x, z + 0.8) - heightAt(x, z - 0.8));
-        const s =
-          size * smooth(2.4, 3.4, y) * smooth(26, 19, y) * smooth(2, 1.2, steep) * isClear(x, z) ||
-          0;
-        const c = Math.cos(turn) * s,
-          n = Math.sin(turn) * s;
-        matrix.set(c, 0, n, x, 0, s, 0, y - 0.05, -n, 0, c, z, 0, 0, 0, 1);
-        mesh.setMatrixAt(i, matrix);
-      }
-      mesh.instanceMatrix.needsUpdate = true;
-    },
-  };
-}
-
-/** A lumpy boulder, wrapped in the same rock photo as the cliffs. */
-export function boulderShape(isSmall) {
-  const g = new T.IcosahedronGeometry(1, isSmall ? 1 : 2),
-    p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
-    const r = 0.7 + 0.55 * noise(x * 1.5 + 30, y * 1.5 + z * 1.2 + 30);
-    p.setXYZ(i, x * r, y * r, z * r);
-  }
-  g.computeVertexNormals();
-  return g;
-}
-
-/**
- * How open to the sky each point of the land is, from 0 to 1. This is the soft shade in corners,
- * done once each time the island changes rather than for every frame.
- */
-export function shadeLand(shade, heights, across, down, dx, dz) {
-  const steps = [1, 3, 7, 13],
-    ways = [
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1],
-      [0.7, 0.7],
-      [-0.7, 0.7],
-      [0.7, -0.7],
-      [-0.7, -0.7],
-    ];
-  const row = across + 1;
-  const looks = ways.map(([wx, wz]) =>
-    steps.map((s) => {
-      const k = Math.round(wx * s),
-        j = Math.round(wz * s);
-      return [k, j, 1 / Math.hypot(k * dx, j * dz)];
-    }),
-  );
-  for (let j = 0, i = 0; j <= down; j++)
-    for (let k = 0; k <= across; k++, i++) {
-      const h = heights[i];
-      if (h < -3) {
-        shade[i] = 1;
-        continue;
-      }
-      let hidden = 0;
-      for (const way of looks) {
-        let rise = 0;
-        for (const [ak, aj, per] of way) {
-          const kk = clamp(k + ak, 0, across),
-            jj = clamp(j + aj, 0, down);
-          const slope = (heights[jj * row + kk] - h) * per;
-          if (slope > rise) rise = slope;
-        }
-        hidden += rise / Math.sqrt(1 + rise * rise);
-      }
-      shade[i] = Math.max(0, 1 - (hidden / 8) * 1.25);
-    }
 }
 
 export const skyLight = () =>
@@ -549,7 +309,7 @@ export const SEA_VERTEX = `uniform mat4 uMirror;uniform vec3 uCam;uniform vec2 u
     gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`;
 
 export const SEA_FRAGMENT = `precision highp float;varying vec4 vM;varying vec3 vP,vSwell;
-  uniform sampler2D tMirror,tDepth,tWaves,tShore;uniform vec4 uBox,uShoreBox;uniform vec3 uCam,uGateAt;uniform vec2 uFog;
+  uniform sampler2D tMirror,tDepth,tWaves,tShore,tFoam;uniform vec4 uBox,uShoreBox;uniform vec3 uCam,uGateAt;uniform vec2 uFog;
   uniform float uUseMirror,uLift,uGateNear,uLampOn,uDoor;${GLSL_NOISE}${GLSL_SKY}
   vec2 ripple(vec2 p){return (texture2D(tWaves,p).xy-.5)*7.;}
   void main(){
@@ -579,33 +339,49 @@ export const SEA_FRAGMENT = `precision highp float;varying vec4 vM;varying vec3 
       refl=mix(refl,m,mix(.62,.94,uGateNear));}
     vec2 duv=(p-uBox.xy)/uBox.zw;
     float inside=step(0.,duv.x)*step(duv.x,1.)*step(0.,duv.y)*step(duv.y,1.);
-    float h=max(-6.,mix(-6.,texture2D(tDepth,duv).b,inside)+uLift);
-    // Clear over the sand, turquoise on the shelf, then deep.
-    vec3 deep=vec3(.004,.12,.165),shelf=vec3(.01,.36,.37),clear=vec3(.34,.50,.36);
+    vec4 bed=mix(vec4(0.,0.,-6.,1.),texture2D(tDepth,duv),inside);
+    float h=max(-6.,bed.b+uLift);bool isShore=h>-5.;
     refl*=mix(vec3(.72,.92,1.02),vec3(.92,.97,1.),uGateNear);
-    vec3 water=mix(deep,shelf,smoothstep(-5.8,-1.9,h));
-    water=mix(water,clear,smoothstep(-2.1,-.1,h));
-    bool isShore=h>-5.;
-    if(isShore){
-    vec2 cp=p*.75+g*6.;
-    float web=1.-abs(vn(cp+t*.35)-vn(cp*1.13-t*.3+7.))*3.6;
-    water*=1.+.5*smoothstep(.55,1.,web)*smoothstep(-5.,-1.,h);
-    }
-    // Light comes through the tops of the swell.
-    water*=1.+max(vSwell.x,0.)*1.1;
-    water*=uDaylight*mix(vec3(1.),vec3(.8,.95,.95),uStorm);
-    // Surf: a bright edge, and two lines of foam rolling in, broken into lace.
+    // Surf. Waves come in one after another, stand up as it gets shallow, break, and leave lace.
     float foam=uStorm*smoothstep(.6,.8,vn(p*.45+t*.35)*.5+vn(p*2.2-t*.3)*.5)*.6*close;
-    vec3 foamColor=mix(vec3(.95,1.,1.),vec3(1.,.90,.84),uGold)*min(1.05,uDaylight*1.15);
+    vec3 foamColor=mix(vec3(.92,.97,.98),vec3(1.,.91,.85),uGold)*min(1.,uDaylight*1.1);
     float lace=0.;
-    if(isShore||uGateNear>.01)lace=vn(p*1.5+t*.1)*.55+vn(p*3.7-t*.16)*.45;
+    if(uGateNear>.01)lace=vn(p*1.5+t*.1)*.55+vn(p*3.7-t*.16)*.45;
+    vec3 sand=vec3(0.);float caustic=0.,standing=0.;
     if(isShore){
-    float wobble=(vn(p*.22+t*.06)-.5)*1.5;
-    float roll=fract(h*.42+wobble*.5-t*.075);
-    float wave=smoothstep(.62,.97,roll)*smoothstep(1.,.97,roll)*smoothstep(-3.4,-.5,h);
-    float edge=smoothstep(-.75,-.08,h+(vn(p*.9+t*.25)-.5)*.6);
-    foam=max(foam,max(edge*(.55+.45*smoothstep(.3,.6,lace)),wave*smoothstep(.38,.62,lace)*.9));
+      vec2 inland=-bed.xy/(length(bed.xy)+.02);
+      float wobble=vn(p*.13+t*.03)*1.1+vn(p*.5)*.28;
+      float run=h*.36+wobble-t*.075,roll=fract(run),set=.55+.45*sin(floor(run)*2.4+p.x*.05);
+      // The lace drifts in with each wave and slides back a little.
+      vec2 fp=p/13.+inland*(-.05*roll);
+      vec4 f1=texture2D(tFoam,fp+g*.12),f2=texture2D(tFoam,fp.yx*2.3+.4-g*.1);
+      float web=max(f1.r*.75,f2.g*.55)+f1.b*.25;
+      float shallow=smoothstep(-3.2,-.9,h);
+      float crest=smoothstep(.74,.95,roll)*smoothstep(1.,.965,roll);
+      standing=shallow*set*smoothstep(.45,.93,roll)*smoothstep(1.,.95,roll);
+      float broken=smoothstep(-2.3,-1.1,h+set*.6);
+      float age=1.-roll;
+      float trail=smoothstep(.28+age*.62,.62+age*.55,web)*smoothstep(-2.6,-.7,h+set*.5)*(1.-age*.55);
+      float edge=smoothstep(-.8,-.10,h+(f1.b-.5)*.9+(wobble-.7)*.3);
+      float lip=smoothstep(-.32,-.02,h+(f2.b-.5)*.35);
+      foam=max(foam,max(crest*broken*set*(.72+.4*web),max(trail,max(edge*smoothstep(.36,.7,web),lip*.85))));
+      // The steep front of the wave, turned to the beach.
+      g+=inland*shallow*set*(crest*.55-smoothstep(.4,.8,roll)*(1.-crest)*.16);
+      // Light through the ripples, dancing on the sand.
+      vec2 cp=p/7.+g*.5;
+      caustic=min(texture2D(tFoam,cp+t*vec2(.013,.009)).r,texture2D(tFoam,cp.yx*1.17-t*vec2(.011,.014)).r);
+      caustic=caustic*caustic*1.7*smoothstep(-4.6,-1.2,h)*smoothstep(-.05,-.6,h);
+      sand=mix(vec3(.225,.16,.105),vec3(.60,.47,.31),smoothstep(-.1,-1.1,h))*(.72+.5*f1.b);
     }
+    // Red light goes first, so the water turns from clear to turquoise to deep blue.
+    float depth=max(-h,0.)*(1.+.5*(1.-view.y));
+    vec3 through=exp(-depth*vec3(1.25,.34,.36));
+    vec3 body=mix(vec3(.012,.36,.36),vec3(.004,.115,.165),smoothstep(1.4,5.6,-h));
+    vec3 water=mix(body,sand*(.8+caustic*1.5),through*smoothstep(-5.,-3.,h));
+    // It comes through the tops of the swell and the backs of breaking waves too.
+    water*=1.+max(vSwell.x,0.)*1.1;
+    water+=vec3(.03,.24,.20)*standing*.8*(1.-through.g*.5);
+    water*=uDaylight*mix(vec3(1.),vec3(.8,.95,.95),uStorm);
     vec3 c;
     if(uGateNear>.01){
       // Around the feet of the gate and its cliffs.
@@ -627,7 +403,7 @@ export const SEA_FRAGMENT = `precision highp float;varying vec4 vM;varying vec3 
       water*=mix(1.,.55,uGateNight);
       water+=(vec3(.02,.10,.09)*lamp.r*.5+vec3(.10,.07,.03)*dawn.r*.5)*uGateNight;
     }
-    c=mix(water,refl,clamp(fres*.9,0.,mix(.72,.96,uGateNear)));
+    c=mix(water,refl,clamp(fres*.9,0.,mix(.72,.96,uGateNear))*(isShore?smoothstep(.05,-.8,h)*.75+.25:1.));
     c=mix(c,foamColor,clamp(foam,0.,.95));
     vec3 low=normalize(vec3(uSunDir.x,mix(max(uSunDir.y,.05),.075,uGold),uSunDir.z));
     vec2 sp=g*1.25;vec3 rs=reflect(-view,normalize(vec3(-sp.x,1.,-sp.y)));
@@ -685,37 +461,4 @@ export function createStars(uniforms, isSmall) {
   stars.frustumCulled = false;
   stars.renderOrder = -9;
   return stars;
-}
-
-/** The trail: packed earth with worn edges, lit and shaded like the ground it's on. */
-export function trailMaterial(photos, uniforms) {
-  const material = new T.MeshLambertMaterial({ side: T.DoubleSide });
-  material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, noiseUniform(), uniforms, { tGround: { value: photos.ground } });
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <common>',
-        '#include <common>\nattribute float aT,aSide;varying float vT,vS;varying vec3 vP;',
-      )
-      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal=vec3(0.,1.,0.);')
-      .replace(
-        '#include <project_vertex>',
-        '#include <project_vertex>\nvT=aT;vS=aSide;vP=position;',
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>\nvarying float vT,vS;varying vec3 vP;uniform float uWork;uniform sampler2D tGround;${GLSL_NOISE}`,
-      )
-      .replace(
-        '#include <color_fragment>',
-        `if(vP.y<.15)discard;
-        float e=abs(vS)+(vn(vP.xz*2.1)-.5)*.55+(vn(vP.xz*6.)-.5)*.2;if(e>.93)discard;
-        vec3 earth=mix(vec3(.80,.50,.24),vec3(.86,.74,.57),step(uWork,vT));
-        earth*=mix(1.,texture2D(tGround,vP.xz*.22).g*2.,.8)*mix(1.,.62,smoothstep(.45,.95,e));
-        diffuseColor.rgb=earth;`,
-      )
-      .replace('#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal);');
-  };
-  return material;
 }

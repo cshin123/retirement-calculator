@@ -43,7 +43,9 @@ Then open http://localhost:8000, or http://localhost:8000/3d/ for the island.
 
 The 3D page lowers its detail a step at a time on phones that can't keep up: first the sharpness, then the reflections, then the grass.
 
-The photos in `assets/island/` are from [Poly Haven](https://polyhaven.com) (The Sky Is On Fire, Rock 05, Aerial Grass Rock, Sandstone Cracks and Brown Planks 04), which are free for any use under CC0. They were resized and evened out.
+The rock and ground photos in `assets/island/` are from [Poly Haven](https://polyhaven.com) (Rock 05, Aerial Grass Rock, Sandstone Cracks and Brown Planks 04), which are free for any use under CC0. They were resized and evened out. The light comes from The Sky Is On Fire, also theirs.
+
+Everything else there is made by the scripts in `art/island/`: the clouds, the far mountains, the cliff rock and sea foam, and, with Blender, the trees and houses. The top of each script says how to run it. The mountain itself has no file. The graphics chip carves it from your numbers whenever they change.
 
 The sea gate, its cliffs, pines and night sky are made by the scripts in `art/gate/`. [Blender](https://www.blender.org) works out the moonlight, lantern light and dawn light once, and the page only mixes the three, so phones can keep up. You only need these to change the gate:
 
@@ -80,6 +82,7 @@ Both run on every push.
 | `src/ui/`                                         | Drawing the page, the hill, the opening and the question-by-question guide                  |
 | `src/island/`                                     | The 3D page. `world.js` draws it, `plans.js` and `cards.js` turn results into what it shows |
 | `3d/index.html`                                   | The 3D page's markup                                                                        |
+| `art/island/`                                     | Scripts that make the clouds, far mountains, rock, foam, trees and houses                   |
 | `art/gate/`                                       | Python and Blender scripts that make the pictures and shapes in `assets/gate/`              |
 | `vendor/`                                         | three.js, unchanged                                                                         |
 | `tests/`                                          | Unit tests, and the Python reference model in `support/`                                    |

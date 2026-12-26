@@ -77,13 +77,30 @@ export function createFilm(renderer, { isSmall, sky }) {
     float awayAt(vec2 p){float z=texture2D(tDepth,p).r;return uNear*uFar/(uFar-z*(uFar-uNear));}
     float softAt(float away){float d=(away-uSharp.x)/away*uSharp.y;
       return d>0.?min(d,uSharp.z):-min(-d*.35,uSharp.z*.5);}`;
-  /** A smaller copy that remembers how soft each part should be. */
+  const haze = {
+    ...sky,
+    uAir: { value: 0 },
+    uAirLow: { value: 0 },
+    uEye: { value: new T.Vector3() },
+    uUnview: { value: new T.Matrix4() },
+  };
+  // Air: thickest over the water, and it takes on the color of the sky behind it.
+  const GLSL_HAZE = `uniform float uAir,uAirLow;uniform vec3 uEye;uniform mat4 uUnview;${GLSL_NOISE}${GLSL_SKY}
+    vec3 airOver(vec3 c,vec2 p){
+      float z=texture2D(tDepth,p).r;if(z>=1.)return c;
+      vec4 at=uUnview*vec4(vec3(p,z)*2.-1.,1.);vec3 ray=at.xyz/at.w-uEye;float far=length(ray);ray/=far;
+      float rise=ray.y*far*.011;float thin=exp(-max(uEye.y,0.)*.011)*(abs(rise)>.001?(1.-exp(-rise))/rise:1.);
+      float veil=1.-exp(-pow(far*(uAir*.55+uAirLow*clamp(thin,0.,1.)),1.4));
+      vec3 air=skyAt(normalize(vec3(ray.x,max(ray.y,0.),ray.z)),5.);
+      // Blue scatters first, so shadows in the distance go blue before anything goes pale.
+      return c*(1.-veil)*mix(vec3(1.),vec3(.93,.97,1.),veil)+air*veil*mix(vec3(.74,.88,1.1),vec3(1.),smoothstep(.0,.6,veil));}`;
+  /** A smaller copy that remembers how soft each part should be. The air is already in it. */
   const soften = material(
-    `${GLSL_LENS}uniform sampler2D map;uniform vec2 uDot;
-    void main(){vec3 c=vec3(0.);for(int i=0;i<4;i++){vec2 o=vec2(i<2?-.5:.5,(i&1)==0?-.5:.5);
-        c+=min(texture2D(map,vUv+uDot*o).rgb,vec3(9.));}
+    `${GLSL_LENS}${GLSL_HAZE}uniform sampler2D map;uniform vec2 uDot;
+    void main(){vec3 c=vec3(0.);for(int i=0;i<4;i++){vec2 p=vUv+uDot*vec2(i<2?-.5:.5,(i&1)==0?-.5:.5);
+        vec3 k=min(texture2D(map,p).rgb,vec3(9.));c+=uAir>0.?airOver(k,p):k;}
       gl_FragColor=vec4(c*.25,softAt(awayAt(vUv)));}`,
-    { ...lens, map: { value: null }, uDot: { value: new T.Vector2() } },
+    { ...lens, ...haze, map: { value: null }, uDot: { value: new T.Vector2() } },
   );
   /** Points of light open up into discs, as they do through a real lens. */
   const disc = material(
@@ -102,23 +119,13 @@ export function createFilm(renderer, { isSmall, sky }) {
     vertexShader: VERTEX,
     fragmentShader: `precision highp float;varying vec2 vUv;
       uniform sampler2D map,tG0,tG1,tG2,tG3,tBeams,tSoft;
-      uniform float uGlow,uBeams,uWash,uEdges,uAir,uAirLow,uGrade;uniform vec3 uWashColor,uEye;
-      uniform mat4 uUnview;${GLSL_NOISE}${GLSL_SKY}${GLSL_LENS}
+      uniform float uGlow,uBeams,uWash,uEdges,uGrade;uniform vec3 uWashColor;${GLSL_LENS}${GLSL_HAZE}
       float grain(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
       void main(){
         vec3 c=texture2D(map,vUv).rgb;
-        float z=texture2D(tDepth,vUv).r;
+        if(uAir>0.)c=airOver(c,vUv);
         if(uSharp.z>.05){vec4 s=texture2D(tSoft,vUv);
           c=mix(c,s.rgb,smoothstep(.5,2.2,max(abs(softAt(awayAt(vUv))),s.a<0.?-s.a:0.)));}
-        if(uAir>0.&&z<1.){
-          // Air: thickest over the water, and it takes on the color of the sky behind it.
-          vec4 at=uUnview*vec4(vec3(vUv,z)*2.-1.,1.);vec3 ray=at.xyz/at.w-uEye;float far=length(ray);ray/=far;
-          float rise=ray.y*far*.011;float thin=exp(-max(uEye.y,0.)*.011)*(abs(rise)>.001?(1.-exp(-rise))/rise:1.);
-          float veil=1.-exp(-pow(far*(uAir*.55+uAirLow*clamp(thin,0.,1.)),1.4));
-          vec3 air=skyAt(normalize(vec3(ray.x,max(ray.y,0.),ray.z)),5.);
-          // Blue scatters first, so shadows in the distance go blue before anything goes pale.
-          c=c*(1.-veil)*mix(vec3(1.),vec3(.93,.97,1.),veil)+air*veil*mix(vec3(.74,.88,1.1),vec3(1.),smoothstep(.0,.6,veil));
-        }
         vec3 g=texture2D(tG0,vUv).rgb*.30+texture2D(tG1,vUv).rgb*.27+texture2D(tG2,vUv).rgb*.25+texture2D(tG3,vUv).rgb*.24;
         c+=g*uGlow+texture2D(tBeams,vUv).rgb*uBeams;
         vec2 e=vUv-.5;
@@ -136,14 +143,10 @@ export function createFilm(renderer, { isSmall, sky }) {
         gl_FragColor.rgb+=(grain(gl_FragCoord.xy+fract(uTime)*61.)-.5)*.018;
       }`,
     uniforms: {
-      ...sky,
       ...lens,
+      ...haze,
       tSoft: { value: softs[1].texture },
-      uAir: { value: 0 },
-      uAirLow: { value: 0 },
       uGrade: { value: 0 },
-      uEye: { value: new T.Vector3() },
-      uUnview: { value: new T.Matrix4() },
       map: { value: null },
       tG0: { value: null },
       tG1: { value: null },
@@ -207,6 +210,10 @@ export function createFilm(renderer, { isSmall, sky }) {
       renderer.render(scene, view);
       lens.uNear.value = view.near;
       lens.uFar.value = view.far;
+      haze.uAir.value = air;
+      haze.uAirLow.value = airLow;
+      haze.uEye.value.copy(view.position);
+      haze.uUnview.value.multiplyMatrices(view.matrixWorld, view.projectionMatrixInverse);
       const most = focus ? focus.amount * size.y * (isSmall ? 0.006 : 0.0085) : 0;
       lens.uSharp.value.set(focus?.far ?? 100, most * 3.4, most);
       if (most > 0.05) {
@@ -251,11 +258,7 @@ export function createFilm(renderer, { isSmall, sky }) {
       u.uBeams.value = beamPower;
       u.uWash.value = flash;
       u.uEdges.value = edges;
-      u.uAir.value = air;
-      u.uAirLow.value = airLow;
       u.uGrade.value = grade;
-      u.uEye.value.copy(view.position);
-      u.uUnview.value.multiplyMatrices(view.matrixWorld, view.projectionMatrixInverse);
       pass(print, null);
     },
   };
