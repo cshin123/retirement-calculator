@@ -22,6 +22,7 @@ import { fillTrack, listenToDials } from './dials.js';
 import { Editor } from './editor.js';
 import { Entrance, hasEntered } from './entrance.js';
 import { loadPhotos } from './finish.js';
+import { createFullView } from './full-view.js';
 import { loadGateFilm } from './gate-film.js';
 import { loadGate } from './gate.js';
 import { buildForm, makeBoxesEasyToFill, readBox, syncForm } from './form.js';
@@ -73,6 +74,7 @@ const phone = window.matchMedia('(max-width: 859px)');
 const isStill = prefersLessMotion();
 const store = new Store(browserStorage());
 const labels = createLabels(byId('labels'));
+let fullView = null;
 const keepScreenOn = createScreenKeeper(navigator);
 
 /** @type {ReturnType<typeof createWorld>|null} Null where the browser can't draw 3D. */
@@ -344,7 +346,9 @@ function layout() {
   if (!world || document.body.classList.contains('filling')) return;
   const width = window.innerWidth;
   const height = window.innerHeight;
-  if (phone.matches) {
+  if (fullView?.isOn) {
+    area = { x: 0, y: height * 0.12, w: width, h: height * 0.76 };
+  } else if (phone.matches) {
     const dockTop = byId('dock').getBoundingClientRect().top;
     if (editor.isOpen) {
       area = { x: 0, y: 8, w: width, h: Math.max(120, dockTop - 16) };
@@ -462,6 +466,8 @@ function walkOn(seconds) {
 
 /** @param {{kind: string, index?: number}} target */
 function openCard({ kind, index }) {
+  // With the controls put away, there's nowhere to show it.
+  if (fullView?.isOn) return;
   if (kind === 'hiker') {
     if (walk === null && !card) openEditor();
     return;
@@ -706,6 +712,14 @@ function listenToIsland() {
     world.walkTo(walk);
     showWalk();
   });
+  fullView = createFullView({
+    open: byId('full'),
+    close: byId('bare-close'),
+    onChange: layout,
+  });
+  byId('view').addEventListener('pointerdown', () => {
+    if (fullView.isOn) fullView.show();
+  });
   byId('why').addEventListener('click', () => openCard({ kind: 'flag' }));
   byId('hiker').addEventListener('click', openEditor);
   byId('done').addEventListener('click', closeEditor);
@@ -900,7 +914,7 @@ function showWithoutIsland() {
   byId('loading').textContent = 'This browser can’t draw 3D. The numbers still work.';
   byId('loading').classList.add('failed');
   byId('walk').hidden = true;
-  byId('why').hidden = true;
+  byId('why').hidden = byId('full').hidden = true;
 }
 
 async function start() {
