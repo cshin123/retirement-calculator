@@ -1,10 +1,9 @@
 import * as T from '../../vendor/three-0.160.0/three.module.min.js';
 import { clamp, noise, seeded, smooth } from './math.js';
-import { C, SKIES } from './skies.js';
+import { C } from './skies.js';
 
 /* The painted-film finish for the island: light from a photo of a real sunset, photo textures,
-   soft shade in the corners, fuller trees, grass and surf. world.js draws the island either way,
-   and asks for these when it's made with `finish`. */
+   soft shade in the corners, fuller trees, grass and surf. world.js puts them all together. */
 
 const ASSETS = new URL('../../assets/island/', import.meta.url);
 
@@ -21,85 +20,55 @@ const SKY_LIGHT = [
   [-0.263, -0.012, -0.019],
 ];
 
-/** The same moments as SKIES. `photo` is how much of the sunset photo shows in the sky. */
-export const FINISH_SKIES = Object.fromEntries(
-  Object.entries({
-    hero: {
-      top: C('#b9b3d6'),
-      low: C('#f3b7a0'),
-      sun: C('#ffd3a0'),
-      ground: C('#3d5470'),
-      power: 4.3,
-      soft: 0.1,
-      photo: 1,
-      daylight: 1,
-    },
-    dawn: {
-      top: C('#a9b4dd'),
-      low: C('#ffc9a8'),
-      sun: C('#ffcf9e'),
-      power: 3.9,
-      soft: 0.5,
-      photo: 0.7,
-      daylight: 0.95,
-    },
-    day: {
-      top: C('#4a9ad6'),
-      low: C('#b5dcef'),
-      sun: C('#fff0d2'),
-      fill: C('#bcdcff'),
-      ground: C('#6d8060'),
-      power: 4.6,
-      soft: 1.25,
-      photo: 0,
-      daylight: 1.1,
-    },
-    sunset: {
-      top: C('#54407c'),
-      low: C('#ff7d4d'),
-      sun: C('#ff9d62'),
-      power: 3.6,
-      soft: 0.6,
-      photo: 0.55,
-      daylight: 0.6,
-    },
-    night: {
-      top: C('#07102a'),
-      low: C('#24497a'),
-      sun: C('#a9c8ff'),
-      fill: C('#5479b5'),
-      power: 1.9,
-      soft: 1.6,
-      photo: 0,
-      daylight: 0.16,
-    },
-    storm: {
-      top: C('#27323a'),
-      low: C('#76858a'),
-      fill: C('#93a8b2'),
-      power: 1.2,
-      soft: 1.5,
-      photo: 0,
-      daylight: 0.36,
-    },
-  }).map(([name, sky]) => [name, { ...SKIES[name], ...sky }]),
-);
+/** Each photo, and the plain color that stands in for it. */
+const PHOTOS = {
+  rock: ['rock.webp', '#808080'],
+  rockNormal: ['rock-normal.webp', '#8080ff'],
+  ground: ['ground.webp', '#808080'],
+  sky: ['sky.webp', '#c9a3a6'],
+};
+/** How long to hold the island back for the photos. */
+const PHOTOS_WAIT_MS = 8_000;
 
-/** Loads the photos. Resolves once all of them can be drawn. */
-export async function loadFinish({ isSmall = false } = {}) {
-  const loader = new T.TextureLoader();
-  const load = async (name) => {
-    const texture = await loader.loadAsync(new URL(name, ASSETS).href);
+function plainTexture(color) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 1;
+  const context = canvas.getContext('2d');
+  context.fillStyle = color;
+  context.fillRect(0, 0, 1, 1);
+  return new T.CanvasTexture(canvas);
+}
+
+/**
+ * The photos for the land and the sky. One that's late or missing starts as a plain color, and
+ * the photo takes its place if it comes.
+ */
+export async function loadPhotos({ isSmall = false } = {}) {
+  const loader = new T.ImageLoader();
+  const photos = {};
+  const loading = Object.entries(PHOTOS).map(async ([name, [file, color]]) => {
+    const texture = (photos[name] = plainTexture(color));
     texture.wrapS = texture.wrapT = T.RepeatWrapping;
     // Sharper at a slant, but each step up is more reading for the graphics chip.
     texture.anisotropy = isSmall ? 1 : 4;
-    return texture;
-  };
-  const [rock, rockNormal, ground, sky] = await Promise.all(
-    ['rock.webp', 'rock-normal.webp', 'ground.webp', 'sky.webp'].map(load),
-  );
-  sky.wrapT = T.ClampToEdgeWrapping;
-  return { rock, rockNormal, ground, sky };
+    try {
+      const image = await loader.loadAsync(new URL(file, ASSETS).href);
+      // The graphics chip can't change a picture's size, so it has to start over.
+      texture.dispose();
+      texture.image = image;
+      texture.needsUpdate = true;
+    } catch {
+      // It stays plain.
+    }
+  });
+  photos.sky.wrapT = T.ClampToEdgeWrapping;
+  await Promise.race([
+    Promise.all(loading),
+    new Promise((resolve) => {
+      setTimeout(resolve, PHOTOS_WAIT_MS);
+    }),
+  ]);
+  return photos;
 }
 
 /** The same soft noise as elsewhere, read from a small picture because that's far less work. */

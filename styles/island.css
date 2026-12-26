@@ -243,7 +243,6 @@ button {
 }
 #clear,
 #hiker,
-#look,
 #earliest {
   background: var(--deep);
   border-color: var(--deep);

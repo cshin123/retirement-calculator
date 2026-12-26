@@ -145,7 +145,7 @@ function sailCloth(stripe) {
 }
 
 /** Foam spreading behind the boat, along the way it came. */
-function makeWake({ uTime, isFilm }) {
+function makeWake({ uTime }) {
   const positions = new Float32Array((WAKE_STEPS + 1) * 6);
   const place = [],
     faces = [];
@@ -179,7 +179,7 @@ function makeWake({ uTime, isFilm }) {
           float churn=smoothstep(.55,0.,side)*exp(-back*5.);
           float a=(arms*.75+churn*1.1)*smoothstep(back*.45+.12,back*.45+.42,lace)*(1.-back)*(1.-back);
           gl_FragColor=vec4(vec3(1.,.95,.9)*uBright,a);
-          ${isFilm ? '#include <tonemapping_fragment>' : ''}
+          #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
     }),
@@ -207,20 +207,20 @@ function makeWake({ uTime, isFilm }) {
  *
  * @param {object} options
  * @param {{value: number}} options.uTime
- * @param {object|null} options.photos What loadFinish gives, for photo grain on the wood.
+ * @param {object} options.photos What loadPhotos gives, for photo grain on the wood.
  */
 export function createBoat({ uTime, photos }) {
   const group = new T.Group(),
     hull = new T.Group();
   const paint = (color, extra) =>
     new T.MeshLambertMaterial({ color, side: T.DoubleSide, ...extra });
-  const red = paint(photos ? '#a93220' : '#c8472a'),
+  const red = paint('#a93220'),
     cream = paint('#f4e6cf'),
-    wood = paint(photos ? '#b07a48' : '#a8733f'),
+    wood = paint('#b07a48'),
     dark = paint('#5b3a26'),
     glass = paint('#2c5561', { emissive: '#ffc766', emissiveIntensity: 0.1 }),
     rope = new T.MeshBasicMaterial({ color: '#6b5646' });
-  if (photos) for (const m of [red, wood]) finishPaint(m, photos, 'wood');
+  for (const m of [red, wood]) finishPaint(m, photos, 'wood');
 
   const add = (shape, material, x = 0, y = 0, z = 0, parent = hull) => {
     const mesh = new T.Mesh(shape, material);
@@ -267,7 +267,7 @@ export function createBoat({ uTime, photos }) {
       map: sailCloth(stripe),
       side: T.DoubleSide,
       emissive: '#fff0dc',
-      emissiveIntensity: photos ? 0.09 : 0.2,
+      emissiveIntensity: 0.09,
     });
   const boom = new T.Group();
   boom.position.set(mastX, 1.72, 0);
@@ -287,7 +287,7 @@ export function createBoat({ uTime, photos }) {
 
   hull.rotation.order = 'YZX';
   hull.scale.setScalar(1.3);
-  const wake = makeWake({ uTime, isFilm: Boolean(photos) });
+  const wake = makeWake({ uTime });
   group.add(hull, wake.mesh);
 
   return {
