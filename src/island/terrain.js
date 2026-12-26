@@ -19,7 +19,7 @@ export const GLSL_LAND = `
 
 const PASS_VERTEX = 'void main(){gl_Position=vec4(position.xy,0.,1.);}';
 
-const CARVE_FRAGMENT = `precision highp float;
+const carveFragment = () => `precision highp float;
   uniform highp sampler2D tNoise,tCurve;uniform vec4 uLandBox,uCurveBox;uniform vec2 uSize;
   uniform vec4 uHouse,uStart,uLight;
   // Exact, where the usual reading of a picture is only good to one part in 256.
@@ -31,6 +31,7 @@ const CARVE_FRAGMENT = `precision highp float;
   float middle(float x){return 10.*sin(x*.035)+4.*sin(x*.08+1.);}
   float ridge(float x){float i=clamp((x-uCurveBox.x)/uCurveBox.y,0.,1.)*uCurveBox.z;float a=min(floor(i),uCurveBox.z-1.);
     return mix(texelFetch(tCurve,ivec2(int(a),0),0).r,texelFetch(tCurve,ivec2(int(a)+1,0),0).r,i-a);}
+  ${PACK}
   float gone; // how far down the side, from 0 on the ridge to 1 at the water
   float shape(vec2 p){
     float side=p.y-middle(p.x),n=fbm(p*.028+vec2(40.,7.))*2.-1.;
@@ -61,7 +62,7 @@ const CARVE_FRAGMENT = `precision highp float;
     vec2 lean=vec2(shape(p+vec2(e,0.))-h,shape(p+vec2(0.,e))-h)/e;
     // The path and the peak stay exactly where the numbers put them.
     float cut=smoothstep(.0,.2,down)*smoothstep(1.5,9.,h);
-    float worn=0.,fade=1.;
+    float fade=1.;
     float relief=smoothstep(2.,26.,h);
     if(cut>0.){
       vec2 slope=lean;float amp=5.2*mix(.3,1.,relief),freq=1./21.;
@@ -71,8 +72,8 @@ const CARVE_FRAGMENT = `precision highp float;
         // Smaller gullies gather in the sides of the bigger ones, and leave the crests sharp.
         float pick=fade;
         h+=amp*(r.x-.35)*pick*cut;slope+=amp*r.yz*freq*6.28318*pick*cut*.6;
-        worn+=r.x*amp*pick;fade*=mix(1.,smoothstep(1.,-.6,r.x)*.6+.45,.7);
-        amp*=.39;freq*=2.03;}
+        fade*=mix(1.,smoothstep(1.,-.6,r.x)*.6+.45,.7);
+        amp*=.33;freq*=2.03;}
       // Hard beds stand out as cliffs with ledges on top. They tilt a little, and come and go.
       float steep=length(slope),tilt=p.x*.05-p.y*.03+(fbm(p*.045+vec2(20.,60.))-.5)*7.;
       float bed=7.5,b=(h+tilt)/bed,f=fract(b);
@@ -93,9 +94,24 @@ const CARVE_FRAGMENT = `precision highp float;
     h+=reef*(smoothstep(.45,.75,nz(p*.34+vec2(5.,5.)))*3.4+smoothstep(.5,.8,nz(p*.8))*1.);
     h=mix(uHouse.z,h,smoothstep(7.,13.5,distance(p,uHouse.xy)));
     h=mix(uStart.z,h,smoothstep(3.6,9.,distance(p,uStart.xy)));
-    float v=clamp((h-(${LOWEST}.))/${HEIGHT_RANGE}.,0.,1.)*16777215.;v=floor(v+.5);
-    float hi=floor(v/65536.),mid=floor((v-hi*65536.)/256.),lo=v-hi*65536.-mid*256.;
-    gl_FragColor=vec4(vec3(hi,mid,lo)/255.,clamp(.5+worn*.1,0.,1.));
+    gl_FragColor=vec4(pack(h),1.);
+  }`;
+
+const PACK = `vec3 pack(float h){
+    float v=floor(clamp((h-(${LOWEST}.))/${HEIGHT_RANGE}.,0.,1.)*16777215.+.5);
+    float hi=floor(v/65536.),mid=floor((v-hi*65536.)/256.);
+    return vec3(hi,mid,v-hi*65536.-mid*256.)/255.;}`;
+
+/** Thin fins and needles of rock wouldn't stand for long, so they've already come down. */
+const SETTLE_FRAGMENT = `precision highp float;
+  uniform vec2 uSize;${GLSL_LAND}${PACK}
+  float at(ivec2 p){return landTexel(clamp(p,ivec2(0),ivec2(uSize)-1));}
+  void main(){
+    ivec2 p=ivec2(gl_FragCoord.xy);float h=at(p),near=0.,wide=0.;
+    for(int i=0;i<8;i++){float a=float(i)*.7854;vec2 way=vec2(cos(a),sin(a))*uSize.x/uLandBox.z;
+      near+=at(p+ivec2(round(way*.75)));wide+=at(p+ivec2(round(way*1.9)));}
+    h=min(h,min(near/8.+.35,wide/8.+1.5));
+    gl_FragColor=vec4(pack(h),1.);
   }`;
 
 /** Which way the ground faces, how high it is, and how much of the sky it can see. */
@@ -130,11 +146,14 @@ export function createTerrain(renderer, { isSmall, curve, places }) {
   const box = new T.Vector4(LAND_BOX.x, LAND_BOX.z, LAND_BOX.w, LAND_BOX.d);
   const size = new T.Vector2(wide, deep);
   const plain = { depthBuffer: false, stencilBuffer: false, generateMipmaps: false };
-  const land = new T.WebGLRenderTarget(wide, deep, {
-    ...plain,
-    minFilter: T.NearestFilter,
-    magFilter: T.NearestFilter,
-  });
+  const [rough, land] = [0, 1].map(
+    () =>
+      new T.WebGLRenderTarget(wide, deep, {
+        ...plain,
+        minFilter: T.NearestFilter,
+        magFilter: T.NearestFilter,
+      }),
+  );
   const face = new T.WebGLRenderTarget(wide, deep, {
     ...plain,
     type: T.HalfFloatType,
@@ -169,7 +188,11 @@ export function createTerrain(renderer, { isSmall, curve, places }) {
       depthWrite: false,
       blending: T.NoBlending,
     });
-  const carving = pass(carve, CARVE_FRAGMENT);
+  const carving = pass(carve, carveFragment());
+  const settling = pass(
+    { ...shared, tLand: { value: rough.texture }, uSize: { value: size } },
+    SETTLE_FRAGMENT,
+  );
   const facing = pass({ ...shared, uSize: { value: size } }, FACE_FRAGMENT);
   const triangle = new T.BufferGeometry();
   triangle.setAttribute(
@@ -308,7 +331,8 @@ export function createTerrain(renderer, { isSmall, curve, places }) {
       carve.uStart.value.set(...start, 0);
       offScreen(() => {
         for (const [target, material] of [
-          [land, carving],
+          [rough, carving],
+          [land, settling],
           [face, facing],
         ]) {
           screen.material = material;

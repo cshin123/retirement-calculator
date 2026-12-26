@@ -14,7 +14,6 @@ import {
   boulderShape,
   createStars,
   createGrass,
-  createTrees,
   finishPaint,
   GLSL_NOISE,
   noiseUniform,
@@ -25,8 +24,10 @@ import {
   skyLight,
 } from './finish.js';
 import { createFilm } from './film.js';
+import { createForest } from './forest.js';
 import { createGate } from './gate.js';
 import { makeHiker, makePet } from './hiker.js';
+import { homeMaterial } from './homes.js';
 import { createLand } from './land.js';
 import { centerZ, clamp, mix, noise, seeded, smooth } from './math.js';
 import { createSheet } from './sheet.js';
@@ -229,10 +230,6 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
   const box = (w, h, d, m, x, y, z) => mesh(new T.BoxGeometry(w, h, d), m, x, y, z);
   const tube = (a, b, h, m, x, y, z, n = 12) =>
     mesh(new T.CylinderGeometry(a, b, h, n), m, x, y, z);
-  function gable(w, h, d, m, x, y, z) {
-    const s = new T.Shape([new T.Vector2(-w / 2, 0), new T.Vector2(w / 2, 0), new T.Vector2(0, h)]);
-    return mesh(new T.ExtrudeGeometry(s, { depth: d, bevelEnabled: false }), m, x, y, z - d / 2);
-  }
   const M = {
     wall: paint('#e9d9c0'),
     shade: paint('#d9bd98'),
@@ -283,7 +280,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
 
   // ---------- trees ----------
   const random = seeded(4242);
-  const treeCount = small ? 1500 : 2600;
+  const treeCount = small ? 1700 : 3000;
   const treeAt = [];
   for (let guard = 0; treeAt.length < treeCount && guard < 60000; guard++) {
     const x = -130 + random() * 245,
@@ -304,12 +301,32 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
       z,
       size: 0.55 + random() * 0.6,
       isWarm: warm,
-      turn: random() * TAU,
       limit: 21 + random() * 8,
     });
   }
-  const forest = createTrees(treeAt, photos, small);
-  isle.add(forest.group);
+  for (let i = 0; i < (small ? 900 : 1700); i++) {
+    const x = -122 + random() * 236,
+      side = random() < 0.7 ? 1 : -1;
+    treeAt.push({
+      x,
+      z: centerZ(x) + side * (2.6 + random() ** 0.8 * 40),
+      size: 0.13 + random() ** 2 * 0.24,
+      isWarm: noise(x * 0.05 + 50, 3) > 0.7 && random() < 0.6,
+      isBush: true,
+      limit: 25 + random() * 9,
+    });
+  }
+  const forest = createForest(treeAt, {
+    photos,
+    uniforms: {
+      uTime: shared.uTime,
+      uWind: shared.uStorm,
+      uGold: shared.uGold,
+      uTowardSun: landUniforms.uTowardSun,
+    },
+    isSmall: small,
+  });
+  isle.add(forest.mesh);
   const grass = createGrass({
     time: shared.uTime,
     isSmall: small,
@@ -339,14 +356,11 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
         t.size *
         smooth(2.2, 3.6, y) *
         smooth(t.limit, t.limit - 5, y) *
-        smooth(4.2, 2.6, lean) *
+        (t.isBush ? smooth(7, 4, lean) : smooth(4.4, 2.8, lean)) *
         clear *
         smooth(7, 10, Math.hypot(t.x - X0 - 1, t.z - centerZ(X0) - 9));
-      const c = Math.cos(t.turn) * s,
-        n = Math.sin(t.turn) * s;
-      mat4.set(c, 0, n, t.x, 0, s, 0, y - 0.6 * s, -n, 0, c, t.z, 0, 0, 0, 1);
-      forest.setMatrixAt(i, mat4);
-      if (withShade && s > 0.1) dark.push([t.x, t.z, 2.6 * s, 0.5]);
+      forest.set(i, t.x, y - (t.isBush ? 0.35 : 0.1) * s, t.z, s);
+      if (withShade && s > 0.1) dark.push([t.x, t.z, 2.9 * s, 0.55]);
     });
     if (withShade) terrain.shadeUnder(dark);
     forest.update();
@@ -356,94 +370,21 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
   const house = new T.Group();
   isle.add(house);
   const homes = {};
-  {
-    const keep = new T.Group();
-    keep.add(
-      box(11, 1.4, 9, M.stone, 0, -0.3, 0),
-      box(7, 4.6, 5.4, M.wall, -0.8, 2.7, 0),
-      box(4, 3.2, 4.4, M.shade, 4, 2, 0.8),
-    );
-    const roof = gable(6.6, 2.8, 8, M.roof, -0.8, 5, 0);
-    roof.rotation.y = Math.PI / 2;
-    roof.position.set(-4.8, 5, 0);
-    const wing = gable(4.9, 1.9, 5.2, M.roof, 4, 3.6, 0.8);
-    keep.add(
-      roof,
-      wing,
-      box(0.9, 2.6, 0.9, M.brick, 1.2, 7, -0.9),
-      box(1.2, 2.2, 0.15, M.dark, -0.8, 1.5, 2.74),
-    );
-    for (const [x, y] of [
-      [-3, 1.8],
-      [-3, 3.9],
-      [-0.8, 3.9],
-      [1.4, 3.9],
-    ])
-      keep.add(box(1.1, 1.1, 0.14, M.window, x, y, 2.75));
-    keep.add(
-      box(1.3, 1.2, 0.14, M.window, 4, 2, 3.04),
-      box(0.14, 1.2, 1.2, M.window, -4.33, 3.7, 0),
-    );
-    for (let i = -4; i <= 4; i++) keep.add(box(0.16, 0.9, 0.16, M.cream, i * 1.35, 0.8, 4.6));
-    keep.add(box(11, 0.14, 0.1, M.cream, 0, 1, 4.6));
-    homes.keep = keep;
-
-    const down = new T.Group();
-    down.add(
-      box(7.4, 1.4, 6.8, M.stone, 0, -0.3, 0),
-      box(4.8, 2.8, 4, M.wall, 0, 1.8, 0),
-      gable(5.7, 2.2, 5, M.roof, 0, 3.2, 0),
-    );
-    down.add(
-      box(0.7, 1.8, 0.7, M.brick, 1.5, 4.6, -1),
-      box(1, 1.8, 0.14, M.dark, 0.9, 1.3, 2.04),
-      box(1.1, 1, 0.14, M.window, -1.1, 1.8, 2.04),
-    );
-    down.add(
-      tube(0.45, 0.35, 0.6, M.coral, -2.2, 0.7, 2.6, 8),
-      tube(0.45, 0.35, 0.6, M.coral, 2.2, 0.7, 2.6, 8),
-    );
-    homes.down = down;
-
-    const rent = new T.Group();
-    rent.add(
-      box(9, 1.4, 8, M.stone, 0, -0.3, 0),
-      box(6.4, 11.6, 5.4, M.brick, 0, 6.2, 0),
-      box(6.9, 0.5, 5.9, M.cream, 0, 12.2, 0),
-      box(1.8, 1.3, 1.8, M.dark, 1.4, 13, -0.6),
-    );
-    for (let f = 0; f < 5; f++)
-      for (let c = -1; c <= 1; c++) {
-        if (f === 0 && c === 0) {
-          rent.add(box(1.3, 1.7, 0.16, M.dark, 0, 1.3, 2.76));
-          continue;
-        }
-        rent.add(box(1.1, 1.2, 0.14, M.window, c * 2, 1.7 + f * 2.2, 2.75));
-        if (f && c) rent.add(box(1.6, 0.5, 0.7, M.cream, c * 2, 0.9 + f * 2.2, 3));
-      }
-    homes.rent = rent;
-    for (const h of Object.values(homes)) {
-      h.visible = false;
-      house.add(h);
-    }
-    house.rotation.y = -0.32;
-    {
-      const panes = [];
-      house.traverse((o) => o.material === M.window && panes.push(o));
-      for (const pane of panes) {
-        const { width: w, height: h, depth: d } = pane.geometry.parameters;
-        const isSide = w < d,
-          across = isSide ? d : w;
-        const frame = new T.Group();
-        for (const y of [-h / 2, 0, h / 2])
-          frame.add(box(across + 0.2, 0.09, 0.2, M.cream, 0, y, 0));
-        for (const x of [-across / 2, 0, across / 2])
-          frame.add(box(0.09, h, 0.2, M.cream, x, 0, 0));
-        if (isSide) frame.rotation.y = Math.PI / 2;
-        pane.add(frame);
-      }
-    }
+  const homeUniforms = {
+    uLit: { value: 0.3 },
+    uTop: shared.uTop,
+    uLow: shared.uLow,
+    uTowardSun: landUniforms.uTowardSun,
+  };
+  const paintwork = homeMaterial(photos, homeUniforms);
+  /** Something built ahead of time, or nothing if it didn't load. */
+  const built = (name) => mesh(photos.homes?.[name] ?? new T.BufferGeometry(), paintwork);
+  for (const kind of ['keep', 'down', 'rent']) {
+    homes[kind] = built(kind);
+    homes[kind].visible = false;
+    house.add(homes[kind]);
   }
+  house.rotation.y = -0.32;
   const smoke = [0, 1, 2, 3].map(() => {
     const s = glow('#ffffff', 2, 0, 0, 0);
     s.material.blending = T.NormalBlending;
@@ -455,25 +396,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
   const lighthouse = new T.Group();
   const beam = new T.Group();
   {
-    lighthouse.add(tube(2.6, 3.4, 1.6, M.stone, 0, 0.4, 0));
-    for (let i = 0; i < 5; i++)
-      lighthouse.add(
-        tube(
-          2 - (i + 1) * 0.17,
-          2 - i * 0.17,
-          2.2,
-          i % 2 ? M.cream : M.coral,
-          0,
-          2.2 + i * 2.2,
-          0,
-          16,
-        ),
-      );
-    lighthouse.add(
-      tube(1.75, 1.75, 0.3, M.dark, 0, 12.3, 0, 16),
-      tube(0.85, 0.85, 1.6, M.window, 0, 13.2, 0, 10),
-      mesh(new T.ConeGeometry(1.35, 1.3, 14), M.coral, 0, 14.6, 0),
-    );
+    lighthouse.add(built('lighthouse'));
     const cone = new T.ConeGeometry(5.5, 60, 20, 1, true).translate(0, -30, 0).rotateZ(Math.PI / 2);
     const ray = new T.ShaderMaterial({
       transparent: true,
@@ -487,13 +410,13 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
         'varying float vX;uniform float uOn;void main(){gl_FragColor=vec4(1.,.86,.58,pow(1.-vX,2.)*.2*uOn);}',
     });
     beam.add(new T.Mesh(cone, ray), new T.Mesh(cone.clone().rotateY(Math.PI), ray));
-    beam.position.y = 13.2;
+    beam.position.y = 13.3;
     beam.userData.ray = ray;
     lighthouse.add(beam);
     lighthouse.position.set(LIGHT_X, 0, LIGHT_Z);
     isle.add(lighthouse);
   }
-  const lamp = glow('#ffdf9c', 9, 0, 13.2, 0);
+  const lamp = glow('#ffdf9c', 9, 0, 13.3, 0);
   lighthouse.add(lamp);
 
   // ---------- the path, its lanterns, the flag and the ring ----------
@@ -674,21 +597,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
   }
 
   // ---------- lantern posts, boulders and flowers along the path ----------
-  const posts = new T.InstancedMesh(
-    new T.CylinderGeometry(0.09, 0.13, 3, 7).translate(0, 1.5, 0),
-    M.dark,
-    40,
-  );
-  const heads = new T.InstancedMesh(
-    new T.CylinderGeometry(0.3, 0.22, 0.6, 6).translate(0, 3.2, 0),
-    new T.MeshLambertMaterial({ color: '#ffd68a', emissive: '#ffb84d', emissiveIntensity: 0.7 }),
-    40,
-  );
-  const roofs = new T.InstancedMesh(
-    new T.ConeGeometry(0.46, 0.35, 6).translate(0, 3.65, 0),
-    M.coral,
-    40,
-  );
+  const posts = new T.InstancedMesh(photos.homes?.lamp ?? new T.BufferGeometry(), paintwork, 40);
   const rockMaterial = new T.MeshLambertMaterial();
   finishPaint(rockMaterial, photos, 'rock');
   const rocks = new T.InstancedMesh(boulderShape(small), rockMaterial, small ? 260 : 420);
@@ -713,13 +622,13 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
   };
   strew(rocks, 1.9, 30, ['#a88468', '#8d7363', '#c09a78', '#94806f']);
   strew(flowers, 1.4, 10, ['#ffd25e', '#ff8f6b', '#fff3e4', '#f0a3c0', '#ffd25e']);
-  for (const m of [posts, heads, roofs, rocks, flowers]) {
+  for (const m of [posts, rocks, flowers]) {
     m.frustumCulled = false;
     m.castShadow = m !== flowers;
     m.receiveShadow = true;
     isle.add(m);
   }
-  tiny.push(posts, heads, roofs, rocks, flowers, walkers, signs, grass.mesh, forest.group);
+  tiny.push(posts, rocks, flowers, walkers, signs, grass.mesh, forest.mesh);
   const spin4 = new T.Quaternion(),
     skyward = new T.Vector3(0, 1, 0),
     at3 = new T.Vector3(),
@@ -738,12 +647,10 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
         z = centerZ(x) - 1.5,
         y = heightAt(x, z),
         s = y < 1 || signList.some((q) => Math.abs(q.age - plan.firstAge - a) < 1) ? 0.001 : 1;
-      for (const m of [posts, heads, roofs]) place(m, n, x, y - 0.2, z, 0, s, s);
+      place(posts, n, x, y - 0.1, z, n * 1.3, s, s);
     }
-    for (const m of [posts, heads, roofs]) {
-      m.count = n;
-      m.instanceMatrix.needsUpdate = true;
-    }
+    posts.count = n;
+    posts.instanceMatrix.needsUpdate = true;
     for (const m of [rocks, flowers]) {
       m.userData.spots.forEach((p, i) => {
         const y = heightAt(p.x, p.z),
@@ -1761,7 +1668,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     landUniforms.uNight.value = night;
     landUniforms.uTowardSun.value.copy(sun.position).normalize();
     lampUniforms.uGlow.value = mix(0.5, 1, night);
-    M.window.emissiveIntensity = mix(0.18, 1.5, Math.max(night, storm * 0.6));
+    homeUniforms.uLit.value = mix(0.5 * skyNow.gold + 0.05, 1.5, Math.max(night, storm * 0.7));
     backdrop.light(skyNow.sun, skyNow.fill, sun.intensity);
     if (shared.uGateNight.value > 0)
       backdrop.mesh.material.uniforms.uFill.value.lerp(
@@ -1825,7 +1732,6 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     lantern.intensity = mix(0, 70, Math.max(night, storm * 0.5));
     lightArrival();
     lanternGlow.material.opacity = mix(0, 0.75, night);
-    heads.material.emissiveIntensity = mix(0.45, 1.6, Math.max(night, storm * 0.7));
     if (fire.visible) {
       fireUniforms.uT.value += dt;
       if (fireUniforms.uT.value > 17) fire.visible = false;
@@ -1910,7 +1816,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     }
     if (arrival !== null) placeArrivalCamera(offX, offY);
     // In close-ups, what's behind goes soft.
-    const isClose = editing !== null ? 1 : focus ? 0.75 : walkAge !== null ? 0.45 : 0;
+    const isClose = editing !== null ? 0.9 : focus ? 0.4 : walkAge !== null ? 0.3 : 0;
     softness = level > 0 ? 0 : mix(softness, arrival === null ? isClose : 0, ease(2.2));
     sharpAt.copy(walkAge !== null || editing !== null ? walkerAt : lookGoal);
     intro = Math.min(1, intro + dt / 4);

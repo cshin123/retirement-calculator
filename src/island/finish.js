@@ -1,6 +1,6 @@
 import * as T from '../../vendor/three-0.160.0/three.module.min.js';
+import { loadHomes } from './homes.js';
 import { clamp, noise, seeded, smooth } from './math.js';
-import { C } from './skies.js';
 
 /* The painted-film finish for the island: light from a photo of a real sunset, photo textures,
    soft shade in the corners, fuller trees, grass and surf. world.js puts them all together. */
@@ -27,6 +27,8 @@ const PHOTOS = {
   ground: ['ground.webp', '#808080'],
   clouds: ['clouds.webp', '#000000'],
   ranges: ['ranges.webp', '#800080'],
+  trees: ['trees.webp', '#40603000'],
+  treesNormal: ['trees-normal.webp', '#8080ff'],
   waves: ['../gate/waves.jpg', '#808080'],
   night: ['../gate/night.webp', '#0c2036'],
 };
@@ -66,7 +68,7 @@ function readRelief(image, depth) {
 }
 
 /** Phones get a smaller one of these. */
-const HAS_SMALL = new Set(['clouds']);
+const HAS_SMALL = new Set(['clouds', 'trees', 'treesNormal']);
 /** How long to hold the island back for the photos. */
 const PHOTOS_WAIT_MS = 8_000;
 
@@ -108,8 +110,11 @@ export async function loadPhotos({ isSmall = false } = {}) {
   photos.ranges.wrapS = photos.ranges.wrapT = T.ClampToEdgeWrapping;
   photos.night.wrapS = T.MirroredRepeatWrapping;
   photos.waves.anisotropy = isSmall ? 2 : 8;
+  const building = loadHomes().then((homes) => {
+    photos.homes = homes;
+  });
   await Promise.race([
-    Promise.all(loading),
+    Promise.all([...loading, building]),
     new Promise((resolve) => {
       setTimeout(resolve, PHOTOS_WAIT_MS);
     }),
@@ -336,144 +341,12 @@ export function finishPaint(material, photos, kind) {
   material.customProgramCacheKey = () => `finish-${kind}`;
 }
 
-/** Leaves that catch the light unevenly. For trees, whose colors come from each tree. */
-function leafMaterial(photos) {
-  const material = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.tGround = { value: photos.ground };
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vO;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvO=position;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vO;uniform sampler2D tGround;')
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-        float leaf=texture2D(tGround,vec2(vO.x+vO.z*.8,vO.y*.9+vO.z*.3)*.21).r*2.;
-        diffuseColor.rgb*=mix(1.,leaf,.8);`,
-      )
-      // Both sides of a leaf take light the way the crown faces.
-      .replace('#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal);');
-  };
-  return material;
-}
-
 function buildGeometry({ position, normal, color }) {
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.Float32BufferAttribute(position, 3));
   g.setAttribute('normal', new T.Float32BufferAttribute(normal, 3));
   g.setAttribute('color', new T.Float32BufferAttribute(color, 3));
   return g;
-}
-
-/** A fir with drooping, ragged tiers, dark near the trunk and light at the tips. */
-function firShape(isSmall) {
-  const out = { position: [], normal: [], color: [] };
-  const random = seeded(91);
-  const tiers = isSmall ? 5 : 7,
-    points = isSmall ? 7 : 9;
-  const add = (x, y, z, up, light) => {
-    const flat = Math.hypot(x, z) || 1,
-      l = Math.hypot(1, up);
-    out.position.push(x, y, z);
-    out.normal.push(x / flat / l, up / l, z / flat / l);
-    out.color.push(light, light, light);
-  };
-  for (let i = 0; i < tiers; i++) {
-    const t = i / (tiers - 1),
-      top = 2.5 + t * 3.6,
-      low = 0.75 + t * 4.35,
-      reach = 1.22 * (1 - t) ** 0.8 + 0.2,
-      twist = random() * 6;
-    const tips = Array.from({ length: points * 2 }, (_, k) => {
-      const isTip = k % 2 === 0,
-        a = twist + (k / (points * 2)) * Math.PI * 2;
-      const r = reach * (isTip ? 0.88 + random() * 0.3 : 0.58);
-      return [
-        Math.sin(a) * r,
-        low + (isTip ? -0.12 : 0.3) + random() * 0.1,
-        Math.cos(a) * r,
-        isTip,
-      ];
-    });
-    tips.forEach((p, k) => {
-      const q = tips[(k + 1) % tips.length];
-      add((p[0] + q[0]) * 0.02, top, (p[2] + q[2]) * 0.02, 1.4, 0.42 + t * 0.3);
-      for (const [x, y, z, isTip] of [p, q]) add(x, y, z, 0.55, isTip ? 1.3 : 0.6);
-    });
-  }
-  return buildGeometry(out);
-}
-
-/** A round tree: a few soft clumps of leaves on a trunk. */
-function roundShape(isSmall) {
-  const out = { position: [], normal: [], color: [] };
-  const clumps = [
-    [0, 3.3, 0, 1.35],
-    [0.85, 2.7, 0.35, 0.95],
-    [-0.75, 2.6, 0.5, 0.95],
-    [0.05, 2.7, -0.85, 0.95],
-  ].slice(0, isSmall ? 3 : 4);
-  for (const [cx, cy, cz, r] of clumps) {
-    const ball = new T.IcosahedronGeometry(1, isSmall ? 1 : 2),
-      p = ball.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
-      const lump = r * (0.82 + 0.42 * noise(x * 2.1 + cx * 9 + 20, y * 2.1 + z * 1.7 + 20));
-      const px = cx + x * lump,
-        py = cy + y * lump * 0.92,
-        pz = cz + z * lump;
-      out.position.push(px, py, pz);
-      // Halfway between the clump and the whole crown, so clumps show without looking like balls.
-      const n = new T.Vector3(x + px * 0.35, y + (py - 2.6) * 0.35, z + pz * 0.35).normalize();
-      out.normal.push(n.x, n.y, n.z);
-      const light = 0.5 + 0.75 * smooth(1.5, 4.4, py);
-      out.color.push(light, light, light);
-    }
-  }
-  const trunk = new T.CylinderGeometry(0.13, 0.24, 2.4, 5, 1, true).toNonIndexed();
-  for (let i = 0; i < trunk.attributes.position.count; i++) {
-    const { position: p, normal: n } = trunk.attributes;
-    out.position.push(p.getX(i), p.getY(i) + 1.2, p.getZ(i));
-    out.normal.push(n.getX(i), n.getY(i), n.getZ(i));
-    out.color.push(0.3, 0.24, 0.3);
-  }
-  return buildGeometry(out);
-}
-
-const FIR_COLORS = ['#2f6238', '#3b7440', '#28563c', '#4d7f3d'].map((c) => C(c));
-const ROUND_COLORS = ['#5d9440', '#7ba544', '#e08a35', '#d96a2c', '#ecae48'].map((c) => C(c));
-
-/** Two kinds of trees, standing where the island already had its trees. */
-export function createTrees(spots, photos, isSmall) {
-  const random = seeded(733),
-    material = leafMaterial(photos);
-  const isRound = spots.map(({ x, z, isWarm }) => isWarm || noise(x * 0.09 + 70, z * 0.09) > 0.66);
-  const countOf = (round) => isRound.filter((r) => r === round).length;
-  const firs = new T.InstancedMesh(firShape(isSmall), material, Math.max(1, countOf(false)));
-  const rounds = new T.InstancedMesh(roundShape(isSmall), material, Math.max(1, countOf(true)));
-  const slots = spots.map(({ isWarm }, i) => {
-    const mesh = isRound[i] ? rounds : firs,
-      slot = (mesh.userData.used = (mesh.userData.used ?? -1) + 1);
-    const color = isRound[i]
-      ? ROUND_COLORS[isWarm ? 2 + ((random() * 3) | 0) : (random() * 2) | 0]
-      : FIR_COLORS[(random() * 4) | 0];
-    mesh.setColorAt(slot, color.clone().multiplyScalar(0.8 + random() * 0.45));
-    return [mesh, slot];
-  });
-  const group = new T.Group();
-  for (const mesh of [firs, rounds]) {
-    mesh.castShadow = mesh.receiveShadow = true;
-    mesh.frustumCulled = false;
-    group.add(mesh);
-  }
-  return {
-    group,
-    setMatrixAt: (i, matrix) => slots[i][0].setMatrixAt(slots[i][1], matrix),
-    update() {
-      firs.instanceMatrix.needsUpdate = rounds.instanceMatrix.needsUpdate = true;
-    },
-  };
 }
 
 /** Tufts of grass that sway. They thin out by themselves where it's steep, high or sandy. */
