@@ -1568,6 +1568,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     stormGoal = 0,
     nextFlash = 3,
     level = 0,
+    levelBeforeWalk = 0,
     slow = 0,
     frames = 0,
     dprCap = small ? 1.5 : 2;
@@ -1868,8 +1869,8 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
       snapNext = jumpNext = false;
     }
     if (arrival !== null) placeArrivalCamera(offX, offY);
-    // In close-ups, what's behind goes soft.
-    const isClose = editing !== null ? 0.9 : focus ? 0.4 : walkAge !== null ? 0.3 : 0;
+    // In close-ups, what's behind goes soft. The walk stays sharp all over: it's for looking around.
+    const isClose = editing !== null ? 0.9 : focus ? 0.4 : 0;
     softness = level > 0 ? 0 : mix(softness, arrival === null ? isClose : 0, ease(2.2));
     sharpAt.copy(walkAge !== null || editing !== null ? walkerAt : lookGoal);
     intro = Math.min(1, intro + dt / 4);
@@ -1909,6 +1910,16 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     moveSheet(dt);
   }
 
+  /**
+   * On the walk, the sun and the hiker move all the time. A phone keeps up by drawing the shadows
+   * less often, and never in the same frame as the reflection.
+   */
+  function needsShadows() {
+    const isWalking = walkAge !== null && api.isPlaying;
+    if (isWalking && small) return frames % 6 === 3;
+    return shadowDirty || ((isWalking || editing !== null) && frames % 2 === 0);
+  }
+
   function draw() {
     if (!plan) return;
     // Nobody can see it yet. It starts a little early, so the first slow frames are hidden too.
@@ -1916,10 +1927,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     if (needsShadowsAtHome) drawShadowsAtHome();
     if (arrival !== null) {
       sun.shadow.matrix.copy(shadowsAtHome).multiply(mat4.makeTranslation(0, -isle.position.y, 0));
-    } else if (
-      shadowDirty ||
-      (((walkAge !== null && api.isPlaying) || editing !== null) && frames % 2 === 0)
-    ) {
+    } else if (needsShadows()) {
       renderer.shadowMap.needsUpdate = true;
       shadowDirty = false;
     }
@@ -1945,10 +1953,13 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     const isFarBehind = dt > 0.06;
     slow = mix(slow, dt > 0.027 ? 1 : 0, isFarBehind ? 0.15 : 0.05);
     if (slow < 0.62) return;
-    level++;
-    slow = 0;
     frames = isFarBehind ? 35 : 10;
-    dprCap = SHARPNESS[level];
+    setLevel(level + 1);
+  }
+  function setLevel(next) {
+    level = next;
+    slow = 0;
+    dprCap = level > 0 || !small ? SHARPNESS[level] : 1.5;
     // What would be missed the least goes first.
     flowers.visible = level < 2;
     grass.mesh.visible = level < 3;
@@ -2121,7 +2132,11 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
         glide = userAngle = userTilt = 0;
         userZoom = 1;
         intro = Math.max(intro, 0.45);
-        if (age === null) intro = 0.5;
+        if (age === null) {
+          intro = 0.5;
+          // Whatever sharpness the walk cost comes back once it's over.
+          if (level > levelBeforeWalk) setLevel(levelBeforeWalk);
+        } else levelBeforeWalk = level;
       }
       walkAge = age;
       wake();
