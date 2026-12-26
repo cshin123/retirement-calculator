@@ -1040,7 +1040,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     morph = homePop = 1;
     finishMorph();
     sunkenBy = Math.max(40, morphTo.haveY + 14, morphTo.needY + 14);
-    glide = userAngle = userTilt = 0;
+    glide = tipGlide = userAngle = userTilt = 0;
     userZoom = 1;
     fire.visible = false;
     snapNext = needsShadowsAtHome = true;
@@ -1477,15 +1477,19 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
   const fingers = new Map();
   let pinch = 0,
     pressed = null,
+    twisted = 0,
     glide = 0,
+    tipGlide = 0,
     movedAt = 0;
+  /** From just above the water to almost straight down. */
+  const TILTS = [-0.2, 1.05];
   let isTurning = false;
   canvas.addEventListener('pointerdown', (e) => {
     isTurning = false;
     canvas.setPointerCapture(e.pointerId);
     fingers.set(e.pointerId, [e.clientX, e.clientY]);
     pinch = 0;
-    glide = 0;
+    glide = tipGlide = 0;
     movedAt = e.timeStamp;
     pressed = [e.clientX, e.clientY];
   });
@@ -1495,30 +1499,41 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     // A tap that wobbles isn't a turn.
     if (!isTurning && fingers.size === 1) {
       if (Math.hypot(e.clientX - pressed[0], e.clientY - pressed[1]) < 7) return;
-      isTurning =
-        Math.abs(e.clientX - pressed[0]) > Math.abs(e.clientY - pressed[1]) * 0.8
-          ? 'round'
-          : 'over';
+      isTurning = true;
       fingers.set(e.pointerId, [e.clientX, e.clientY]);
       return;
     }
-    if (fingers.size === 1 && isTurning === 'round') {
-      if (editing !== null) spin += ((e.clientX - was[0]) / Math.min(width, 700)) * 3.2;
+    fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (fingers.size === 1) {
+      // Across turns it and up or down tips it, both at once, so a slanted drag does both.
+      const across = (e.clientX - was[0]) / Math.min(width, 700),
+        tip = ((e.clientY - was[1]) / height) * 1.1,
+        gap = Math.max(8, e.timeStamp - movedAt);
+      userTilt = clamp(userTilt + tip, ...TILTS);
+      if (editing !== null) spin += across * 3.2;
       else {
-        const turn = ((e.clientX - was[0]) / Math.min(width, 700)) * 1.7,
-          gap = Math.max(8, e.timeStamp - movedAt);
+        const turn = across * 2.6;
         userAngle += turn;
-        glide = still ? 0 : clamp(mix(glide, (turn / gap) * 1000, 0.4), -1.6, 1.6);
+        if (!still) {
+          glide = clamp(mix(glide, (turn / gap) * 1000, 0.4), -2.6, 2.6);
+          tipGlide = clamp(mix(tipGlide, (tip / gap) * 1000, 0.4), -1.2, 1.2);
+        }
       }
       movedAt = e.timeStamp;
-    } else if (fingers.size === 1)
-      userTilt = clamp(userTilt + ((e.clientY - was[1]) / height) * 0.9, -0.2, 0.85);
-    fingers.set(e.pointerId, [e.clientX, e.clientY]);
-    if (fingers.size === 2) {
+    } else if (fingers.size === 2) {
       const [a, b] = [...fingers.values()],
-        d = Math.hypot(a[0] - b[0], a[1] - b[1]);
-      if (pinch) userZoom = clamp((userZoom * pinch) / d, 0.4, 1.5);
+        d = Math.hypot(a[0] - b[0], a[1] - b[1]),
+        way = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      if (pinch) {
+        userZoom = clamp((userZoom * pinch) / d, 0.4, 1.5);
+        // Two fingers twisting turn it like a dial.
+        const twist = way - twisted,
+          turn = Math.atan2(Math.sin(twist), Math.cos(twist));
+        if (editing !== null) spin -= turn;
+        else userAngle -= turn;
+      }
       pinch = d;
+      twisted = way;
     }
     wake();
   });
@@ -1531,7 +1546,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     canvas.addEventListener(type, (e) => {
       fingers.delete(e.pointerId);
       pinch = 0;
-      if (e.timeStamp - movedAt > 90) glide = 0;
+      if (e.timeStamp - movedAt > 90) glide = tipGlide = 0;
     });
   canvas.addEventListener(
     'wheel',
@@ -1554,7 +1569,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     else if (moves[e.key] && editing !== null) spin += moves[e.key][0] * 3;
     else if (moves[e.key]) {
       userAngle += moves[e.key][0];
-      userTilt = clamp(userTilt + moves[e.key][1], -0.2, 0.85);
+      userTilt = clamp(userTilt + moves[e.key][1], ...TILTS);
     } else return;
     e.preventDefault();
     wake();
@@ -1788,7 +1803,11 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     // A flick keeps the island turning for a moment.
     if (!fingers.size && Math.abs(glide) > 0.01) {
       userAngle += glide * dt;
-      glide *= Math.exp(-dt * 5.5);
+      glide *= Math.exp(-dt * 3);
+    }
+    if (!fingers.size && Math.abs(tipGlide) > 0.01) {
+      userTilt = clamp(userTilt + tipGlide * dt, ...TILTS);
+      tipGlide *= Math.exp(-dt * 5.5);
     }
     // Where the camera wants to be.
     let offX, offY;
@@ -2022,7 +2041,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     /** Moves in close on one hiker, or back out with null. */
     edit(who) {
       if ((editing === null) !== (who === null)) {
-        glide = spin = userTilt = userAngle = 0;
+        glide = tipGlide = spin = userTilt = userAngle = 0;
         userZoom = 1;
         intro = Math.max(intro, 0.6);
       }
@@ -2070,7 +2089,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
         target?.kind !== focus?.kind ||
         target?.index !== focus?.index
       ) {
-        glide = userAngle = userTilt = 0;
+        glide = tipGlide = userAngle = userTilt = 0;
         userZoom = 1;
         intro = Math.max(intro, 0.55);
         shotTime = 0;
@@ -2129,7 +2148,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     },
     walkTo(age) {
       if ((age === null) !== (walkAge === null)) {
-        glide = userAngle = userTilt = 0;
+        glide = tipGlide = userAngle = userTilt = 0;
         userZoom = 1;
         intro = Math.max(intro, 0.45);
         if (age === null) {
