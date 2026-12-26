@@ -3,7 +3,7 @@
 Every plank, tile and stone is its own shape with its own color, so they need no pictures. Blender
 works out how much of the sky each corner sees, for the soft shade under eaves and sills.
 
-    python homes.py ../../assets/island/homes.bin.gz
+    python homes.py ../../assets/island/homes.bin
 
 The file is gzip over: the length of a JSON note, the note, then the numbers it describes.
 """

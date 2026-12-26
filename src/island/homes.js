@@ -2,7 +2,7 @@ import * as T from '../../vendor/three-0.160.0/three.module.min.js';
 
 /* The house, the lighthouse and the lamp posts, built board by board by art/island/homes.py. */
 
-const FILE = new URL('../../assets/island/homes.bin.gz', import.meta.url);
+const FILE = new URL('../../assets/island/homes.bin', import.meta.url);
 
 /** The shapes by name, or null if they can't be had. */
 export async function loadHomes() {
