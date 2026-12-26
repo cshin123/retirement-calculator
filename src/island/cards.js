@@ -155,9 +155,13 @@ function ringCard(context) {
     .filter((less) => spend >= less)
     .map((less) => fix(context, `Spend ${dollars(less)} less a month`, { spend: spend - less }));
   list.push(fix(context, 'Spend $250 more a month', { spend: spend + 250 }));
+  const ring =
+    result.gap < 0
+      ? 'The ring floats above the flag, as high as your savings need to be'
+      : 'The ring circles the flag because you’d have enough';
   return {
     title: `You need ${money(result.need)}`,
-    text: `The ring floats at what you need saved when you retire ${retiringWhen(result)}. It covers ${dollars(spend)} a month of spending, plus housing, health and taxes, to ${end}.`,
+    text: `${ring} when you retire ${retiringWhen(result)}. What you need covers ${dollars(spend)} a month of spending, plus housing, health and taxes, to ${end}.`,
     list,
   };
 }
