@@ -25,7 +25,8 @@ const PHOTOS = {
   rock: ['rock.webp', '#808080'],
   cliff: ['cliff.webp', '#808080'],
   ground: ['ground.webp', '#808080'],
-  sky: ['sky.webp', '#c9a3a6'],
+  clouds: ['clouds.webp', '#000000'],
+  ranges: ['ranges.webp', '#800080'],
   waves: ['../gate/waves.jpg', '#808080'],
   night: ['../gate/night.webp', '#0c2036'],
 };
@@ -64,6 +65,8 @@ function readRelief(image, depth) {
   };
 }
 
+/** Phones get a smaller one of these. */
+const HAS_SMALL = new Set(['clouds']);
 /** How long to hold the island back for the photos. */
 const PHOTOS_WAIT_MS = 8_000;
 
@@ -89,7 +92,9 @@ export async function loadPhotos({ isSmall = false } = {}) {
     // Sharper at a slant, but each step up is more reading for the graphics chip.
     texture.anisotropy = isSmall ? 1 : 4;
     try {
-      const image = await loader.loadAsync(new URL(file, ASSETS).href);
+      const image = await loader.loadAsync(
+        new URL(isSmall && HAS_SMALL.has(name) ? file.replace('.', '-small.') : file, ASSETS).href,
+      );
       // The graphics chip can't change a picture's size, so it has to start over.
       texture.dispose();
       if (RELIEFS[name]) photos[name] = Object.assign(texture, readRelief(image, RELIEFS[name]));
@@ -99,7 +104,8 @@ export async function loadPhotos({ isSmall = false } = {}) {
       // It stays plain.
     }
   });
-  photos.sky.wrapT = photos.night.wrapT = T.ClampToEdgeWrapping;
+  photos.clouds.wrapT = photos.night.wrapT = T.ClampToEdgeWrapping;
+  photos.ranges.wrapS = photos.ranges.wrapT = T.ClampToEdgeWrapping;
   photos.night.wrapS = T.MirroredRepeatWrapping;
   photos.waves.anisotropy = isSmall ? 2 : 8;
   await Promise.race([
@@ -134,38 +140,52 @@ const noiseMap = (() => {
 export const noiseUniform = () => ({ tNoise: { value: noiseMap() } });
 
 /**
- * The sky in a direction: the sunset photo, a painted sky with moving clouds, or some of each.
- * With a `blur` of 4 or more, it's only the glow of that part of the sky.
+ * The sky in a direction: a painted glow with real clouds in it, lit ahead of time by
+ * art/island/clouds.cpp for a sun in the middle of the picture, and colored here. With a `blur` of
+ * 4 or more, it's only the glow of that part of the sky.
  */
 export const GLSL_SKY = `
-  uniform sampler2D tSky,tNight;
+  uniform sampler2D tClouds,tNight;
   uniform vec2 uAhead,uNightAhead;uniform vec3 uMoonDir;
-  uniform float uGateNight,uPhoto,uStorm,uStars,uDaylight,uFlash,uTime;
+  uniform float uGateNight,uGold,uStorm,uStars,uDaylight,uFlash,uTime;
   uniform vec3 uTop,uLow,uSunColor,uSunDir;
   float puffs(vec2 p){return vn(p)*.52+vn(p*2.03+17.)*.27+vn(p*4.1+5.)*.14+vn(p*8.3+9.)*.07;}
   float dots(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
   vec3 paintedSky(vec3 d,float blur){
     float y=max(d.y,0.),calm=1.-uStorm;
-    vec3 c=mix(uLow,uTop,pow(smoothstep(0.,.62,y),.62));
+    vec2 flat_=normalize(d.xz+1e-5),sunward=normalize(uSunDir.xz);
+    float toward=dot(flat_,sunward)*.5+.5,s=max(dot(d,uSunDir),0.);
+    // Gold by the sun, and rose and violet across from it.
+    vec3 low=mix(mix(uLow,uLow*vec3(.80,.66,1.02)+uTop*.12,uGold),mix(uLow,uSunColor*vec3(1.05,.74,.46),uGold*.75),toward*toward*toward);
+    vec3 c=mix(low,uTop,pow(smoothstep(-.02,.58,y),.72));
+    c+=uSunColor*mix(vec3(.5),vec3(1.,.55,.26),uGold)*(pow(s,6.)*.10+pow(s,42.)*.26+pow(s,420.)*.7)*calm*(1.-.75*uStars);
     if(blur>3.9)return c;
-    float s=max(dot(d,uSunDir),0.);
-    c=mix(c,mix(uSunColor,vec3(1.),.6)*1.6,smoothstep(.9988,.9993,s)*calm*(1.-uPhoto)*(1.-uPhoto));
-    vec2 q=d.xz/(y+.16);
-    vec2 at=q*1.35+vec2(uTime*mix(.008,.03,uStorm),0.);
-    float n=puffs(at),lit=clamp((n-puffs(at+normalize(uSunDir.xz)*.16))*3.+.5,0.,1.);
-    float cover=smoothstep(mix(.5,.2,uStorm),mix(.72,.6,uStorm),n)*smoothstep(.022,.13,y);
-    vec3 cloud=mix(mix(uTop,uLow,.65)*mix(.95,.55,uStorm),mix(uLow,vec3(1.),.75)*mix(1.12,.75,uStorm),lit);
-    cloud=mix(cloud,uTop*2.+uLow*.12,uStars);
+    float side=atan(sunward.x*flat_.y-sunward.y*flat_.x,dot(flat_,sunward));
+    vec3 t=textureLod(tClouds,vec2(side/6.28318+.5+uTime*.00012,sqrt(asin(y)/1.5708)),blur).rgb;
+    float disc=smoothstep(.99925,.99955,s)*calm*(1.-uStars);
+    c+=uSunColor*vec3(9.,7.,4.6)*disc;
+    float cover=t.g*mix(1.,.8,uStars);
+    vec3 ambient=mix(uTop,low,.42)*mix(1.,.75,uGold)*(.35+.85*t.b);
+    vec3 cloud=ambient+uSunColor*mix(vec3(1.),vec3(1.12,.70,.44),uGold)*t.r*t.r*mix(3.1,.35,uStars);
+    c=mix(c,cloud,cover*(1.-.6*uStorm));
+    if(uStorm>.01){
+      // A low, dark ceiling rolls in under all of that.
+      vec2 at=d.xz/(y+.16)*1.35+vec2(uTime*.03,0.);float n=puffs(at);
+      float lit=clamp((n-puffs(at+sunward*.16))*3.+.5,0.,1.);
+      vec3 dark=mix(mix(uTop,uLow,.5)*.42,uLow*.95,lit*.8);
+      c=mix(c,dark,smoothstep(.12,.5,n)*smoothstep(.0,.13,y)*uStorm*.95);
+      c+=vec3(.6,.7,.85)*uFlash*(.15+n*.9);
+    }
     if(uStars>.02){
       vec2 g=vec2(atan(d.z,d.x)*58.,d.y*80.);vec2 id=floor(g);float r=dots(id);
       vec2 o=fract(g)-.5-(vec2(dots(id+7.),dots(id+3.))-.5)*.7;
-      c+=vec3(.9,.95,1.)*1.6*step(.8,r)*smoothstep(.14,.0,length(o))*(.6+.4*sin(uTime*(.6+r)+r*40.))*uStars*smoothstep(.02,.2,d.y);
+      float star=step(.72,r)*smoothstep(.11*(.4+r*.8),.0,length(o))*(.6+.4*sin(uTime*(.6+r)+r*40.));
+      c+=mix(vec3(.75,.86,1.),vec3(1.,.86,.7),dots(id+11.))*2.2*pow(dots(id+5.),3.)*star*uStars*smoothstep(.02,.2,d.y)*(1.-cover)*calm;
       float a=atan(d.z,d.x),band=puffs(vec2(a*3.+uTime*.02,uTime*.03));
       float curtain=smoothstep(.06,.16+band*.25,d.y)*smoothstep(.62,.22,d.y);
-      c+=mix(vec3(.05,.55,.42),vec3(.35,.2,.6),smoothstep(.15,.5,d.y))*curtain*pow(vn(vec2(a*16.+band*5.,uTime*.08)),1.6)*.5*smoothstep(.6,1.,uStars);
+      c+=mix(vec3(.05,.55,.42),vec3(.35,.2,.6),smoothstep(.15,.5,d.y))*curtain*pow(vn(vec2(a*16.+band*5.,uTime*.08)),1.6)*.32*smoothstep(.6,1.,uStars)*(1.-cover*.8)*calm;
     }
-    c=mix(c,cloud,cover*mix(.85,.95,uStorm)*(1.-uStars*.5));
-    return c+vec3(.6,.7,.85)*uFlash*(.2+cover);
+    return c;
   }
   // The night over the gate: a painting made ahead of time, with the moon behind its clouds.
   vec3 nightSky(vec3 d,float blur){
@@ -182,20 +202,7 @@ export const GLSL_SKY = `
     return c;}
   vec3 skyAt(vec3 d,float blur){
     if(uGateNight>.995)return nightSky(d,blur>3.9?3.:blur>1.?1.:0.);
-    vec3 c=vec3(0.);
-    if(uPhoto>.01){
-      // Draws the sunset in closer near the sun, so a narrow view holds more of it.
-      float a=mod(atan(d.z,d.x)-atan(uSunDir.z,uSunDir.x)+3.14159,6.28318)-3.14159;
-      a*=2.-abs(a)/3.14159;
-      float up=1.-.95*pow(1.-asin(clamp(d.y,0.,1.))/1.5708,4.5);
-      c=textureLod(tSky,vec2(.6655+a/6.28318,clamp(up,.003,.997)),blur).rgb;
-      c=pow(c,vec3(2.2));c=c/(1.03-c);
-      float l=dot(c,vec3(.3,.5,.2));
-      c=max(mix(vec3(l),c,1.4),0.)*vec3(.50,.39,.41)/(1.+.22*l);
-    }
-    if(uPhoto<.99)c=mix(paintedSky(d,blur),c,uPhoto);
-    float s=max(dot(d,normalize(vec3(uSunDir.x,mix(max(uSunDir.y,.02),.06,uPhoto),uSunDir.z))),0.);
-    c+=mix(uSunColor*.55,vec3(1.,.42,.2),uPhoto)*(pow(s,9.)*.2+pow(s,90.)*.35)*(1.-uStorm)*(1.-.7*uStars);
+    vec3 c=paintedSky(d,blur);
     return uGateNight>.005?mix(c,nightSky(d,blur>1.?2.:0.),uGateNight):c;
   }`;
 
@@ -612,8 +619,7 @@ export const skyLight = () =>
 export const SKY_FRAGMENT = `precision highp float;varying vec3 vD;${GLSL_NOISE}${GLSL_SKY}
   void main(){
     vec3 d=normalize(vD);
-    // Softer toward the horizon, where it has to meet the sea.
-    vec3 c=skyAt(vec3(d.x,max(d.y,0.),d.z),mix(5.,0.,smoothstep(.005,.06,d.y)));
+    vec3 c=skyAt(vec3(d.x,max(d.y,0.),d.z),0.);
     gl_FragColor=vec4(c,1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -688,7 +694,7 @@ export const SEA_FRAGMENT = `precision highp float;varying vec4 vM;varying vec3 
     vec3 r=reflect(-view,n);r.y=abs(r.y);
     // By the gate, almost all that the water shows is in the mirror.
     bool isMirrorOnly=uUseMirror>.5&&uGateNear>.99;
-    vec3 refl=isMirrorOnly?vec3(.02,.05,.09):skyAt(r,uPhoto>.5?2.5:4.);
+    vec3 refl=isMirrorOnly?vec3(.02,.05,.09):skyAt(r,uGold>.5?2.5:4.);
     if(uUseMirror>.5){
       vec2 uv=vM.xy/vM.w+vec2(-g.x,-g.y)*vec2(.40,.48);
       // Ripples stretch a reflection up and down more than sideways.
@@ -717,7 +723,7 @@ export const SEA_FRAGMENT = `precision highp float;varying vec4 vM;varying vec3 
     water*=uDaylight*mix(vec3(1.),vec3(.8,.95,.95),uStorm);
     // Surf: a bright edge, and two lines of foam rolling in, broken into lace.
     float foam=uStorm*smoothstep(.6,.8,vn(p*.45+t*.35)*.5+vn(p*2.2-t*.3)*.5)*.6*close;
-    vec3 foamColor=mix(vec3(.95,1.,1.),vec3(1.,.90,.84),uPhoto)*min(1.05,uDaylight*1.15);
+    vec3 foamColor=mix(vec3(.95,1.,1.),vec3(1.,.90,.84),uGold)*min(1.05,uDaylight*1.15);
     float lace=0.;
     if(isShore||uGateNear>.01)lace=vn(p*1.5+t*.1)*.55+vn(p*3.7-t*.16)*.45;
     if(isShore){
@@ -750,10 +756,10 @@ export const SEA_FRAGMENT = `precision highp float;varying vec4 vM;varying vec3 
     }
     c=mix(water,refl,clamp(fres*.9,0.,mix(.72,.96,uGateNear)));
     c=mix(c,foamColor,clamp(foam,0.,.95));
-    vec3 low=normalize(vec3(uSunDir.x,mix(max(uSunDir.y,.05),.075,uPhoto),uSunDir.z));
+    vec3 low=normalize(vec3(uSunDir.x,mix(max(uSunDir.y,.05),.075,uGold),uSunDir.z));
     vec2 sp=g*1.25;vec3 rs=reflect(-view,normalize(vec3(-sp.x,1.,-sp.y)));
     float shine=pow(max(dot(rs,low),0.),180.)*1.7+pow(max(dot(rs,low),0.),22.)*.07;
-    c+=mix(uSunColor*.6,vec3(1.,.60,.30),uPhoto)*shine*(1.-foam)*(1.-uStorm)*(1.-uGateNight);
+    c+=mix(uSunColor*.6,vec3(1.,.60,.30),uGold)*shine*(1.-foam)*(1.-uStorm)*(1.-uGateNight);
     if(uGateNight>.01){
       // Moonlight on the water. The mirror already knows where the gate is in its way.
       float moon=pow(max(dot(rs,uMoonDir),0.),260.)*.7+pow(max(dot(rs,uMoonDir),0.),40.)*.035;

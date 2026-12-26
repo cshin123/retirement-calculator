@@ -34,7 +34,7 @@ const CARVE_FRAGMENT = `precision highp float;
   float gone; // how far down the side, from 0 on the ridge to 1 at the water
   float shape(vec2 p){
     float side=p.y-middle(p.x),n=fbm(p*.028+vec2(40.,7.))*2.-1.;
-    float d=max(0.,abs(side)-1.9)/((34.+10.*n)*(side<0.?1.25:1.));
+    float d=max(0.,abs(side)-1.9)/((39.+9.*n)*(side<0.?1.1:1.));
     d=max(0.,d+(fbm(p*.06+vec2(0.,30.))-.47)*.5*smoothstep(0.,.3,d));gone=d;
     float spur=ridged(p*vec2(.05,.035)+vec2(3.,8.));
     float g=pow(max(0.,1.-d),1.7)*(1.-.9*(.92-spur)*smoothstep(.02,.26,d));
@@ -72,7 +72,7 @@ const CARVE_FRAGMENT = `precision highp float;
         float pick=fade;
         h+=amp*(r.x-.35)*pick*cut;slope+=amp*r.yz*freq*6.28318*pick*cut*.6;
         worn+=r.x*amp*pick;fade*=mix(1.,smoothstep(1.,-.6,r.x)*.6+.45,.7);
-        amp*=.43;freq*=2.03;}
+        amp*=.39;freq*=2.03;}
       // Hard beds stand out as cliffs with ledges on top. They tilt a little, and come and go.
       float steep=length(slope),tilt=p.x*.05-p.y*.03+(fbm(p*.045+vec2(20.,60.))-.5)*7.;
       float bed=7.5,b=(h+tilt)/bed,f=fract(b);

@@ -3,44 +3,44 @@ import { mix } from './math.js';
 
 export const C = (hex) => new T.Color(hex);
 /**
- * Light and sky for each part of life. `photo` is how much of the sunset photo shows in the sky.
+ * Light and sky for each part of life. `gold` is how much of the sunset gold shows in the sky.
  */
 export const SKIES = {
   hero: {
-    top: C('#b9b3d6'),
-    low: C('#f3b7a0'),
-    sun: C('#ffd3a0'),
+    top: C('#6c80bb'),
+    low: C('#f2b295'),
+    sun: C('#ffc890'),
     fill: C('#ffd9c4'),
     ground: C('#3d5470'),
     power: 4.3,
     soft: 0.1,
-    photo: 1,
+    gold: 1,
     daylight: 1,
     stars: 0,
     ink: 0,
   },
   dawn: {
-    top: C('#a9b4dd'),
-    low: C('#ffc9a8'),
+    top: C('#7f9bd2'),
+    low: C('#fcc4a4'),
     sun: C('#ffcf9e'),
     fill: C('#ffd6cc'),
     ground: C('#28616b'),
     power: 3.9,
     soft: 0.5,
-    photo: 0.7,
+    gold: 0.7,
     daylight: 0.95,
     stars: 0,
     ink: 0,
   },
   day: {
-    top: C('#4a9ad6'),
-    low: C('#b5dcef'),
+    top: C('#2f7cc4'),
+    low: C('#a9d3ec'),
     sun: C('#fff0d2'),
     fill: C('#bcdcff'),
     ground: C('#6d8060'),
     power: 4.6,
     soft: 1.25,
-    photo: 0,
+    gold: 0,
     daylight: 1.1,
     stars: 0,
     ink: 0,
@@ -53,7 +53,7 @@ export const SKIES = {
     ground: C('#1b3d55'),
     power: 3.6,
     soft: 0.6,
-    photo: 0.55,
+    gold: 0.55,
     daylight: 0.6,
     stars: 0.25,
     ink: 1,
@@ -66,7 +66,7 @@ export const SKIES = {
     ground: C('#10283f'),
     power: 1.9,
     soft: 1.6,
-    photo: 0,
+    gold: 0,
     daylight: 0.16,
     stars: 1,
     ink: 1,
@@ -79,14 +79,14 @@ export const SKIES = {
     ground: C('#22383d'),
     power: 1.2,
     soft: 1.5,
-    photo: 0,
+    gold: 0,
     daylight: 0.36,
     stars: 0,
     ink: 1,
   },
 };
 const COLOR_KEYS = ['top', 'low', 'sun', 'fill', 'ground'];
-const NUMBER_KEYS = ['power', 'soft', 'stars', 'ink', 'photo', 'daylight'];
+const NUMBER_KEYS = ['power', 'soft', 'stars', 'ink', 'gold', 'daylight'];
 export const blankSky = () => ({
   ...Object.fromEntries(COLOR_KEYS.map((k) => [k, new T.Color()])),
   ...Object.fromEntries(NUMBER_KEYS.map((k) => [k, 0])),
