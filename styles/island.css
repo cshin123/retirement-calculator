@@ -1036,6 +1036,12 @@ a {
   gap: 6px;
   animation: title-in 0.8s both;
 }
+/* Foam can drift behind this one. */
+#enter-quietly {
+  text-shadow:
+    0 0 3px #05101c,
+    0 0 12px #05101c;
+}
 #enter {
   min-height: 60px;
   padding: 0 34px;

@@ -1330,7 +1330,9 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     // A wide screen has room for the moon beside the title. A narrow one has it over a tower.
     const isWide = smooth(0.7, 1.4, width / height),
       aside = a - 0.31 * isWide,
-      up = mix(0.2, 0.285, isWide);
+      // The title comes further down a shorter screen, so the moon sets behind the tower a little.
+      isShort = smooth(0.46, 0.56, width / height),
+      up = mix(mix(0.2, 0.158, isShort), 0.285, isWide);
     shared.uNightAhead.value.set(Math.sin(aside), -Math.cos(aside));
     shared.uMoonDir.value
       .set(
