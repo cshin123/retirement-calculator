@@ -119,8 +119,10 @@ async function shoot(browser, port, shape) {
   const [width, height] = SHAPES[shape];
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2 });
   await page.addInitScript(takeOverClock);
+  page.setDefaultTimeout(600_000);
+  await page.route(/fonts\.g/, (route) => route.abort());
   await page.goto(`http://localhost:${port}/3d/`);
-  await page.waitForFunction(() => window.isReady(), null, { timeout: 120_000, polling: 200 });
+  await page.waitForFunction(() => window.isReady(), null, { polling: 200 });
   const skip = (count) =>
     page.evaluate((n) => {
       window.isDrawing = false;
