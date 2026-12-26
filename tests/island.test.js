@@ -17,10 +17,8 @@ import { hasEntered } from '../src/island/entrance.js';
 import { FIRST_LOOKS, loadLooks, randomizeLook, saveLooks } from '../src/island/looks.js';
 import { analyzeMoving, milestones, planOnIsland } from '../src/island/plans.js';
 import { track } from '../src/island/math.js';
-import { pickLook, rememberSlow, settledLook } from '../src/island/look-choice.js';
 import { courseAt, sailBoat } from '../src/island/sail.js';
 import { blankSky, SKIES } from '../src/island/skies.js';
-import { FINISH_SKIES } from '../src/island/finish.js';
 import { loadTune, RECORDINGS, saveTune } from '../src/island/player.js';
 import { FANFARE, pitch, TUNES } from '../src/island/tunes.js';
 import { tourLines } from '../src/island/tour.js';
@@ -507,49 +505,17 @@ describe('the boat', () => {
   });
 });
 
-describe('which look the island gets', () => {
-  const from = { storage: memoryStorage(), search: '', now: 1e12 };
-
-  it('tests the device when nothing else decides it', () => {
-    assert.equal(settledLook(from), null);
-    assert.equal(settledLook({ ...from, storage: undefined }), null);
-    assert.equal(settledLook({ ...from, search: '?look=else' }), null);
-  });
-
-  it('remembers a slow device for a week', () => {
-    const storage = memoryStorage();
-    rememberSlow(storage, from.now);
-    assert.equal(settledLook({ ...from, storage }), 'simple');
-    assert.equal(settledLook({ ...from, storage, now: from.now + 8 * 864e5 }), null);
-    assert.equal(settledLook({ ...from, storage, search: '?look=full' }), 'full');
-  });
-
-  it('goes with the look someone picked, for good', () => {
-    const storage = memoryStorage();
-    pickLook(storage, 'full');
-    assert.equal(settledLook({ ...from, storage, now: from.now * 2 }), 'full');
-    pickLook(storage, 'simple');
-    assert.equal(settledLook({ ...from, storage }), 'simple');
-    assert.equal(settledLook({ ...from, storage, search: '?look=full' }), 'full');
-  });
-
-  it("leaves the hiker's look alone, and ignores a test result once saved over it", () => {
-    const storage = memoryStorage();
-    const looks = loadLooks(storage);
-    looks[0].hat = 'beanie';
-    saveLooks(storage, looks);
-    rememberSlow(storage, from.now);
-    pickLook(storage, 'full');
-    assert.deepEqual(loadLooks(storage), looks);
-    const old = memoryStorage({ 'island-look': String(from.now) });
-    assert.equal(settledLook({ ...from, storage: old }), null);
-    assert.deepEqual(loadLooks(old), FIRST_LOOKS);
-  });
-
-  it('has a sky for every moment, with nothing missing', () => {
-    assert.deepEqual(Object.keys(FINISH_SKIES), Object.keys(SKIES));
-    for (const sky of Object.values(FINISH_SKIES)) {
-      for (const key of Object.keys(blankSky())) assert.ok(sky[key] !== undefined, key);
+describe('the skies', () => {
+  it('have everything for every moment', () => {
+    for (const sky of Object.values(SKIES)) {
+      assert.deepEqual(Object.keys(sky).sort(), Object.keys(blankSky()).sort());
     }
+  });
+});
+
+describe('drawing the island', () => {
+  it('has every file and name it asks for', async () => {
+    const { createWorld } = await import('../src/island/world.js');
+    assert.equal(typeof createWorld, 'function');
   });
 });

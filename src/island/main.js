@@ -21,11 +21,9 @@ import { cardFor } from './cards.js';
 import { fillTrack, listenToDials } from './dials.js';
 import { Editor } from './editor.js';
 import { Entrance, hasEntered } from './entrance.js';
-import { loadFinish } from './finish.js';
+import { loadPhotos } from './finish.js';
 import { buildForm, makeBoxesEasyToFill, readBox, syncForm } from './form.js';
 import { createLabels } from './labels.js';
-import { FRAME_LIMIT_MS, pickLook, rememberSlow, settledLook } from './look-choice.js';
-import { FIRST_LOOKS } from './looks.js';
 import { pickHtml, tappedValue } from './pick.js';
 import { analyzeMoving, milestones, planOnIsland } from './plans.js';
 import { createPlayer } from './player.js';
@@ -40,7 +38,6 @@ const WALK_SPEED = { usual: 2.1, nearRetirement: 0.75 };
 /** How far down to swipe a sheet to put it away. */
 const SWIPE_PX = 36;
 const FONTS_WAIT_MS = 1_500;
-const PHOTOS_WAIT_MS = 8_000;
 
 const TABS = [
   { id: 'plan', name: 'Plan', title: '', icon: 'M5 21V4M5 4h12l-3 4 3 4H5' },
@@ -780,9 +777,6 @@ function drawFrame(seconds) {
 }
 
 let lastTick = 0;
-/** Set once this device has shown it needs the simple look next time, or it isn't in question. */
-let isMarkedSlow = false;
-let isFullLook = false;
 function tick(now) {
   requestAnimationFrame(tick);
   const seconds = Math.min(0.5, (now - lastTick) / 1_000);
@@ -791,10 +785,6 @@ function tick(now) {
   if (document.body.classList.contains('filling') || !world.needsFrame) return;
   drawFrame(Math.min(seconds, 0.06));
   world.watchSpeed(seconds);
-  if (world.isStruggling && !isMarkedSlow) {
-    isMarkedSlow = true;
-    rememberSlow(browserStorage(), Date.now());
-  }
 }
 
 // ---------- starting ----------
@@ -802,76 +792,21 @@ function tick(now) {
 const isSmallScreen = () => Math.min(window.innerWidth, window.innerHeight) < 700;
 
 /** Makes the island, or nothing where the browser can't draw 3D. The numbers work either way. */
-function makeWorld(finish = null) {
+async function makeWorld() {
+  const small = isSmallScreen();
   try {
-    return createWorld(byId('view'), { still: isStill, small: isSmallScreen(), finish });
+    const photos = await loadPhotos({ isSmall: small });
+    return createWorld(byId('view'), { still: isStill, small, photos });
   } catch (error) {
     console.warn(error);
     return null;
   }
 }
 
-/** The photos for the full look, or nothing if they don't come in time. */
-const getPhotos = () =>
-  Promise.race([
-    loadFinish({ isSmall: isSmallScreen() }),
-    new Promise((resolve) => {
-      setTimeout(resolve, PHOTOS_WAIT_MS, null);
-    }),
-  ]).catch(() => null);
-
-/** Draws the island a few times behind the loading screen, to see if this device can keep up. */
-function keepsUp(candidate) {
-  const { innerWidth: width, innerHeight: height } = window;
-  candidate.setLooks(FIRST_LOOKS);
-  candidate.setPlan(shown.scene);
-  candidate.resize(width, height, { x: 0, y: 0, w: width, h: height });
-  candidate.warmUp();
-  return candidate.timeFrame(FRAME_LIMIT_MS) <= FRAME_LIMIT_MS;
-}
-
-/** The full look where it runs smoothly, and the simple one everywhere else. */
-async function chooseWorld() {
-  const { search } = window.location;
-  const storage = browserStorage();
-  const settled = settledLook({ storage, search, now: Date.now() });
-  if (settled === 'simple') return makeWorld();
-  const photos = await getPhotos();
-  const full = photos && makeWorld(photos);
-  if (full && (settled || keepsUp(full))) {
-    isMarkedSlow = Boolean(settled);
-    isFullLook = true;
-    return full;
-  }
-  if (full) {
-    rememberSlow(storage, Date.now());
-    full.dispose();
-    // A canvas can't be handed from one drawing to another.
-    byId('view').replaceWith(byId('view').cloneNode());
-  }
-  return makeWorld();
-}
-
-/** The switch between the two looks. The island has to be built again, so it loads the page anew. */
-function offerOtherLook() {
-  const button = byId('look');
-  button.textContent = isFullLook ? 'Old look' : 'New look';
-  button.setAttribute('aria-label', `Switch to the ${isFullLook ? 'old' : 'new'} look`);
-  button.hidden = false;
-  button.addEventListener('click', () => {
-    pickLook(browserStorage(), isFullLook ? 'simple' : 'full');
-    const address = new URL(window.location.href);
-    // Said in the address too, for browsers that won't store it.
-    address.searchParams.set('look', isFullLook ? 'simple' : 'full');
-    window.location.replace(address);
-  });
-}
-
 function startIsland() {
   world.setSimple(phone.matches);
   editor = new Editor(world, browserStorage());
   listenToIsland();
-  offerOtherLook();
 }
 
 /** People who asked for less motion go straight to the island. */
@@ -953,7 +888,7 @@ async function start() {
   listenToPage();
   openTab('plan');
   refresh();
-  world = await chooseWorld();
+  world = await makeWorld();
   if (!world) {
     showWithoutIsland();
     return;
