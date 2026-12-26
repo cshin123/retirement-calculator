@@ -150,6 +150,14 @@ describe('cardFor', () => {
   });
 });
 
+describe("the ring's card", () => {
+  it('says whether the ring is at the flag or above it', () => {
+    const textFor = (retire) => cardFor({ kind: 'ring' }, contextFor(analyzeWith({ retire }))).text;
+    assert.match(textFor(66), /circles the flag because you’d have enough when you retire/);
+    assert.match(textFor(58), /floats above the flag/);
+  });
+});
+
 describe('walkInWords', () => {
   const wordsAt = (changes, age) => {
     const { plan, signs } = contextFor(analyzeWith(changes));

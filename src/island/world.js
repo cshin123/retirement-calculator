@@ -660,9 +660,13 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
   flag.scale.setScalar(0.85);
   isle.add(flag);
 
+  const RING = 10; // how far the ring is from the flag
   const ring = new T.Group();
   const ringMaterial = new T.MeshBasicMaterial({ color: '#ffb547', fog: false });
-  const hoop = new T.Mesh(new T.TorusGeometry(10, 0.24, 10, 96).rotateX(Math.PI / 2), ringMaterial);
+  const hoop = new T.Mesh(
+    new T.TorusGeometry(RING, 0.24, 10, 96).rotateX(Math.PI / 2),
+    ringMaterial,
+  );
   const haloMaterial = new T.MeshBasicMaterial({
     color: '#ffb547',
     transparent: true,
@@ -673,10 +677,10 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
   });
   ring.add(
     hoop,
-    new T.Mesh(new T.TorusGeometry(10, 0.6, 8, 96).rotateX(Math.PI / 2), haloMaterial),
+    new T.Mesh(new T.TorusGeometry(RING, 0.6, 8, 96).rotateX(Math.PI / 2), haloMaterial),
   );
   for (const turn of [0, TAU / 3, (TAU * 2) / 3]) {
-    ring.add(glow('#ffd28a', 2.2, Math.cos(turn) * 10, 0, Math.sin(turn) * 10));
+    ring.add(glow('#ffd28a', 2.2, Math.cos(turn) * RING, 0, Math.sin(turn) * RING));
   }
   isle.add(ring);
   const gapLine = tube(
@@ -1151,10 +1155,19 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
       rz = centerZ(retireX),
       peak = heightAt(retireX, rz);
     flag.position.set(retireX, peak, rz);
-    ring.position.set(retireX, Math.max(0.6, needY), rz);
+    // It floats at the amount needed, unless that's inside the mountain. Then it circles the flag.
+    let clear = peak + 3;
+    for (let i = 0; i < 48; i++) {
+      const a = (i / 48) * TAU;
+      for (const reach of [RING - 1, RING + 1]) {
+        const y = heightAt(retireX + Math.cos(a) * reach, rz + Math.sin(a) * reach);
+        clear = Math.max(clear, y + 1.5);
+      }
+    }
+    ring.position.set(retireX, Math.max(clear, needY), rz);
     const isShort = plan.gap < 0,
-      room = needY - peak;
-    gapLine.visible = isShort && room > 0.6;
+      room = ring.position.y - peak;
+    gapLine.visible = isShort;
     if (gapLine.visible) {
       gapLine.scale.y = room;
       gapLine.position.set(retireX, peak + room / 2, rz);
@@ -2077,7 +2090,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
       if (!isSimple && (walkAge === null || focus))
         for (let i = 0; i < 40; i++) {
           const a = (i / 40) * TAU;
-          if (near(f.x + Math.cos(a) * 10, ring.position.y, f.z + Math.sin(a) * 10, 15))
+          if (near(f.x + Math.cos(a) * RING, ring.position.y, f.z + Math.sin(a) * RING, 15))
             return { kind: 'ring' };
         }
       for (let i = 0; i < signs.children.length; i++) {
