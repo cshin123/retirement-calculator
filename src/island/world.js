@@ -1160,8 +1160,8 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     for (let i = 0; i < 48; i++) {
       const a = (i / 48) * TAU;
       for (const reach of [RING - 1, RING + 1]) {
-        const ground = heightAt(retireX + Math.cos(a) * reach, rz + Math.sin(a) * reach);
-        clear = Math.max(clear, ground + 1.5);
+        const y = heightAt(retireX + Math.cos(a) * reach, rz + Math.sin(a) * reach);
+        clear = Math.max(clear, y + 1.5);
       }
     }
     ring.position.set(retireX, Math.max(clear, needY), rz);
