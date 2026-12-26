@@ -2,18 +2,20 @@ import { clamp, smooth, track } from './math.js';
 
 /** When things happen on the way in, in seconds after the gate starts to open. */
 export const ARRIVAL = {
-  doorsOpen: [0.3, 2.9],
+  doorsOpen: [0.5, 4.7],
   /** The fanfare's first big chord, in the gateway. The music builds up to it from the start. */
-  fanfare: 2.7,
-  islandRises: 2.8,
+  fanfare: 5.3,
+  /** Going through the dawn behind the doors: when it fills the view, and when it has cleared. */
+  throughLight: [4.8, 5.3, 5.35, 6.3],
+  islandRises: 5.4,
   riseSeconds: 10,
-  sunrise: [3, 14],
-  fireworks: 13.2,
+  sunrise: [5.6, 16.6],
+  fireworks: 15.8,
   /** As the fanfare melts into the tune. */
-  welcome: 13.6,
-  settles: [38.8, 43.5],
-  controlsReturn: 42.5,
-  end: 43.5,
+  welcome: 16.2,
+  settles: [41.4, 46.1],
+  controlsReturn: 45.1,
+  end: 46.1,
 };
 
 /** For anyone who opens the 3D page again: no gate, just the island rising. */
@@ -100,19 +102,22 @@ export function planFlight({ home, angle, approach, sunkenBy }, sights) {
   };
 
   const stops = [
-    around(0, gate + approach, 0, 6, 29),
-    around(3.1, gate - 6, 0, 7, 19),
-    closeTo(7.6, flag, 58, -0.12, 0),
-    closeTo(9.6, flag, 50, 0.12, 3),
-    around(13.4, wide, 0.3, 12, 22),
-    around(15.6, wide * 0.94, 0.62, 16, 22),
-    closeTo(19.4, hiker, 27, 1.25, 4),
-    closeTo(21.4, hiker, 24, 1.6, 5),
-    around(25.8, wide * 0.8, 2.95, 38, 18),
-    closeTo(30.2, lighthouse, 46, 4.0, 3),
-    closeTo(32.2, lighthouse, 42, 4.4, 4),
-    closeTo(35.2, house, 40, 5.75, 9),
-    closeTo(38.4, house, 38, 6.05, 11),
+    // Low over the water, slow at first, then faster and through.
+    around(0, gate + approach, 0, 5.4, 28),
+    around(2.4, gate + approach * 0.66, 0, 4.4, 22),
+    around(5.7, gate - 6, 0, 6.5, 17),
+    around(7.4, gate - 74, 0, 8, 17),
+    closeTo(10.6, flag, 58, -0.12, 0),
+    closeTo(12.4, flag, 50, 0.12, 3),
+    around(16, wide, 0.3, 12, 22),
+    around(18.2, wide * 0.94, 0.62, 16, 22),
+    closeTo(22, hiker, 27, 1.25, 4),
+    closeTo(24, hiker, 24, 1.6, 5),
+    around(28.4, wide * 0.8, 2.95, 38, 18),
+    closeTo(32.8, lighthouse, 46, 4.0, 3),
+    closeTo(34.8, lighthouse, 42, 4.4, 4),
+    closeTo(37.8, house, 40, 5.75, 9),
+    closeTo(41, house, 38, 6.05, 11),
     around(ARRIVAL.end, home, Math.PI * 2, 70, 17),
   ];
   const line = (pick) => stops.map((stop) => [stop.time, pick(stop)]);

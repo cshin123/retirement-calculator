@@ -30,6 +30,7 @@ function rememberEntering(storage) {
  */
 export class Entrance {
   #world;
+  #film;
   #player;
   #storage;
   #getTour;
@@ -43,13 +44,15 @@ export class Entrance {
   /**
    * @param {object} parts
    * @param {object} parts.world
+   * @param {object} [parts.film] The gate, filmed. Without it the world draws one.
    * @param {object} parts.player
    * @param {Storage} [parts.storage]
    * @param {() => import('./tour.js').TourLine[]} parts.getTour What to say on the way around.
    * @param {() => void} parts.onEnd
    */
-  constructor({ world, player, storage, getTour, onEnd }) {
+  constructor({ world, film = null, player, storage, getTour, onEnd }) {
     this.#world = world;
+    this.#film = film;
     this.#player = player;
     this.#storage = storage;
     this.#getTour = getTour;
@@ -78,7 +81,8 @@ export class Entrance {
       this.#show('flight');
       return;
     }
-    this.#world.arrive({ isShort: false, page });
+    this.#world.arrive({ isShort: false, page, film: this.#film });
+    this.#film?.wait(page);
     this.#player.waitAtGate();
     this.#show('gate');
     // The tap to go in is also what lets the browser play music. Without that need, or for
@@ -93,8 +97,11 @@ export class Entrance {
     }
   }
 
-  replay() {
-    this.#world.arrive({ isShort: false });
+  /** @param {object} [film] The gate, filmed, if it wasn't there at the start. */
+  replay(film = this.#film) {
+    this.#film = film;
+    this.#world.arrive({ isShort: false, film });
+    film?.wait();
     this.#player.waitAtGate();
     this.#show('gate');
     this.#timer = setTimeout(() => this.#openGate(), LOOK_AT_GATE_MS);
@@ -143,6 +150,7 @@ export class Entrance {
       { at: ARRIVAL.welcome, play: () => this.#welcome() },
       ...this.#getTour().flatMap((line) => this.#cuesFor(line)),
     ];
+    this.#film?.open();
     this.#world.openGate();
     this.#player.playFanfare(ARRIVAL.fanfare);
     this.#show('flight');

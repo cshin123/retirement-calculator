@@ -196,6 +196,7 @@ export const FANFARE = {
   drone: 'D2 A2 D3',
   /** Strings that lead in, and then carry the last chord over into the tune. */
   leadIn: [
+    [-6.2, 'D3 A3', 3.2],
     [-3.4, 'A3 D4 E4', 2],
     [-1.7, 'A3 C#4 E4 A4', 1.6],
   ],

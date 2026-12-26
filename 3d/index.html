@@ -32,21 +32,38 @@
           <p class="answer" id="answer"></p>
         </div>
         <div class="figures" id="figures"></div>
-        <button class="quiet" id="why">Why?</button>
-        <button class="quiet" id="music" aria-label="Music" aria-haspopup="dialog" hidden>
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M9 18V5l11-2v13" />
-            <circle cx="6.500" cy="18" r="2.500" />
-            <circle cx="17.500" cy="16" r="2.500" />
-          </svg>
-        </button>
+        <div id="tools">
+          <button class="round" id="why" aria-label="Why this answer?">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M8.500 9a3.500 3.500 0 1 1 5 3.200c-1 .5-1.500 1.100-1.500 2.300M12 18.500v.01"
+              />
+            </svg>
+          </button>
+          <button class="round" id="music" aria-label="Music" aria-haspopup="dialog" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M9 18V5l11-2v13" />
+              <circle cx="6.500" cy="18" r="2.500" />
+              <circle cx="17.500" cy="16" r="2.500" />
+            </svg>
+          </button>
+          <button class="round" id="full" aria-label="Just the island, full screen">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
+            </svg>
+          </button>
+        </div>
         <p id="says"></p>
       </header>
       <div id="actions">
         <button class="pill" id="walk">
           <svg viewBox="0 0 13 14" aria-hidden="true"><path d="M1 0l12 7L1 14z" /></svg>Walk your
           life</button
-        ><button class="quiet" id="hiker">Edit hiker</button
+        ><button class="quiet" id="hiker" aria-label="Edit hiker">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="7.500" r="3.500" />
+            <path d="M5 20c0-4 3-6.500 7-6.500s7 2.500 7 6.500" /></svg
+          ><span>Edit hiker</span></button
         ><button class="quiet" id="earliest" hidden></button
         ><button class="quiet" id="clear" hidden>Clear the sky</button>
       </div>
@@ -85,12 +102,13 @@
             <p id="plan-says"></p>
             <p class="small" id="scale"></p>
             <p class="small">
-              <span id="example-note">Example numbers. </span>Educational estimate only, not
-              financial advice. <button class="text inline" data-about>Read the disclosure</button>.
+              <span id="example-note">Example numbers. </span>Educational estimate, not financial
+              advice.
             </p>
             <p class="small links">
-              <a href="../">Go back to the simple version</a>
-              <button class="text inline" id="replay-entrance" hidden>Replay the entrance</button>
+              <button class="text inline" data-about>Disclosure</button>
+              <a href="../">Simple version</a>
+              <button class="text inline" id="replay-entrance" hidden>Replay entrance</button>
             </p>
           </div>
           <div data-tab="numbers" hidden>
@@ -165,6 +183,9 @@
         </div>
       </section>
     </div>
+    <button class="round" id="bare-close" aria-label="Bring back the controls" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+    </button>
     <div id="entrance" hidden>
       <div id="entrance-title">
         <p>Retirement island</p>

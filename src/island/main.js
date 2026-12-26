@@ -22,6 +22,9 @@ import { fillTrack, listenToDials } from './dials.js';
 import { Editor } from './editor.js';
 import { Entrance, hasEntered } from './entrance.js';
 import { loadPhotos } from './finish.js';
+import { createFullView } from './full-view.js';
+import { loadGateFilm } from './gate-film.js';
+import { loadGate } from './gate.js';
 import { buildForm, makeBoxesEasyToFill, readBox, syncForm } from './form.js';
 import { createLabels } from './labels.js';
 import { pickHtml, tappedValue } from './pick.js';
@@ -71,6 +74,7 @@ const phone = window.matchMedia('(max-width: 859px)');
 const isStill = prefersLessMotion();
 const store = new Store(browserStorage());
 const labels = createLabels(byId('labels'));
+let fullView = null;
 const keepScreenOn = createScreenKeeper(navigator);
 
 /** @type {ReturnType<typeof createWorld>|null} Null where the browser can't draw 3D. */
@@ -342,7 +346,9 @@ function layout() {
   if (!world || document.body.classList.contains('filling')) return;
   const width = window.innerWidth;
   const height = window.innerHeight;
-  if (phone.matches) {
+  if (fullView?.isOn) {
+    area = { x: 0, y: height * 0.12, w: width, h: height * 0.76 };
+  } else if (phone.matches) {
     const dockTop = byId('dock').getBoundingClientRect().top;
     if (editor.isOpen) {
       area = { x: 0, y: 8, w: width, h: Math.max(120, dockTop - 16) };
@@ -460,6 +466,8 @@ function walkOn(seconds) {
 
 /** @param {{kind: string, index?: number}} target */
 function openCard({ kind, index }) {
+  // With the controls put away, there's nowhere to show it.
+  if (fullView?.isOn) return;
   if (kind === 'hiker') {
     if (walk === null && !card) openEditor();
     return;
@@ -704,6 +712,14 @@ function listenToIsland() {
     world.walkTo(walk);
     showWalk();
   });
+  fullView = createFullView({
+    open: byId('full'),
+    close: byId('bare-close'),
+    onChange: layout,
+  });
+  byId('view').addEventListener('pointerdown', () => {
+    if (fullView.isOn) fullView.show();
+  });
   byId('why').addEventListener('click', () => openCard({ kind: 'flag' }));
   byId('hiker').addEventListener('click', openEditor);
   byId('done').addEventListener('click', closeEditor);
@@ -789,14 +805,30 @@ function tick(now) {
 
 // ---------- starting ----------
 
+const cameByChest = () => document.documentElement.classList.contains('from-page');
 const isSmallScreen = () => Math.min(window.innerWidth, window.innerHeight) < 700;
+
+/** The gate, filmed, or else everything it takes to draw it here. */
+let gateFilm = null;
+async function loadWayIn() {
+  const film = await loadGateFilm();
+  return { film, gate: film ? null : await loadGate({ isSmall: isSmallScreen() }) };
+}
 
 /** Makes the island, or nothing where the browser can't draw 3D. The numbers work either way. */
 async function makeWorld() {
   const small = isSmallScreen();
   try {
-    const photos = await loadPhotos({ isSmall: small });
-    return createWorld(byId('view'), { still: isStill, small, photos });
+    // Someone who has been before gets the short way in, so the gate waits until it's asked for.
+    const needsGate = !isStill && (cameByChest() || !hasEntered(browserStorage()));
+    const [photos, wayIn] = await Promise.all([
+      loadPhotos({ isSmall: small }),
+      needsGate ? loadWayIn() : {},
+    ]);
+    const made = createWorld(byId('view'), { still: isStill, small, photos });
+    made.setGate(wayIn.gate);
+    gateFilm = wayIn.film ?? null;
+    return made;
   } catch (error) {
     console.warn(error);
     return null;
@@ -814,6 +846,7 @@ function startEntrance(page) {
   if (isStill) return;
   entrance = new Entrance({
     world,
+    film: gateFilm,
     player,
     storage: browserStorage(),
     getTour: () =>
@@ -821,9 +854,18 @@ function startEntrance(page) {
     onEnd: layout,
   });
   byId('replay-entrance').hidden = false;
-  byId('replay-entrance').addEventListener('click', () => {
+  byId('replay-entrance').addEventListener('click', async ({ currentTarget }) => {
+    const button = currentTarget;
+    if (!gateFilm && !world.hasGate) {
+      button.disabled = true;
+      const { film, gate } = await loadWayIn();
+      gateFilm = film;
+      world.setGate(gate);
+      if (gate) world.warmUp();
+      button.disabled = false;
+    }
     setStorm(null);
-    entrance.replay();
+    entrance.replay(gateFilm);
   });
   entrance.start(page);
 }
@@ -872,15 +914,14 @@ function showWithoutIsland() {
   byId('loading').textContent = 'This browser can’t draw 3D. The numbers still work.';
   byId('loading').classList.add('failed');
   byId('walk').hidden = true;
-  byId('why').hidden = true;
+  byId('why').hidden = byId('full').hidden = true;
 }
 
 async function start() {
   buildForm();
   player = createPlayer(browserStorage());
   // The gate has only the sea and a hum, so the tune shouldn't start while the island loads.
-  const isFromPage = document.documentElement.classList.contains('from-page');
-  if (!isStill && (isFromPage || !hasEntered(browserStorage()))) player.waitAtGate();
+  if (!isStill && (cameByChest() || !hasEntered(browserStorage()))) player.waitAtGate();
   store.load();
   listenToTabs();
   listenToSliders();
