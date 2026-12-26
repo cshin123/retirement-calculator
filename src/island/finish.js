@@ -23,12 +23,47 @@ const SKY_LIGHT = [
 /** Each photo, and the plain color that stands in for it. */
 const PHOTOS = {
   rock: ['rock.webp', '#808080'],
-  rockNormal: ['rock-normal.webp', '#8080ff'],
+  cliff: ['cliff.webp', '#808080'],
   ground: ['ground.webp', '#808080'],
   sky: ['sky.webp', '#c9a3a6'],
   waves: ['../gate/waves.jpg', '#808080'],
   night: ['../gate/night.webp', '#0c2036'],
 };
+/** Photos that are really heights, and how deep they go. */
+const RELIEFS = { cliff: 9 };
+
+/** Works out which way a surface faces from a picture of its heights: x, y, height, openness. */
+function readRelief(image, depth) {
+  const { width, height } = image;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  context.drawImage(image, 0, 0);
+  const { data } = context.getImageData(0, 0, width, height);
+  const out = new Uint8Array(width * height * 4);
+  const at = (x, y) => data[(((y + height) % height) * width + ((x + width) % width)) * 4];
+  for (let y = 0, i = 0; y < height; y++)
+    for (let x = 0; x < width; x++, i += 4) {
+      const dx = ((at(x - 1, y) - at(x + 1, y)) / 255) * depth,
+        dy = ((at(x, y + 1) - at(x, y - 1)) / 255) * depth,
+        l = 127 / Math.hypot(dx, dy, 1);
+      const around = (at(x - 9, y) + at(x + 9, y) + at(x, y - 9) + at(x, y + 9)) / 4;
+      out[i] = 128 + dx * l;
+      out[i + 1] = 128 + dy * l;
+      out[i + 2] = data[i];
+      out[i + 3] = clamp(150 + (data[i] - around) * 1.6, 0, 255);
+    }
+  return {
+    image: { data: out, width, height },
+    isDataTexture: true,
+    generateMipmaps: true,
+    minFilter: T.LinearMipmapLinearFilter,
+    flipY: false,
+    unpackAlignment: 1,
+  };
+}
+
 /** How long to hold the island back for the photos. */
 const PHOTOS_WAIT_MS = 8_000;
 
@@ -57,7 +92,8 @@ export async function loadPhotos({ isSmall = false } = {}) {
       const image = await loader.loadAsync(new URL(file, ASSETS).href);
       // The graphics chip can't change a picture's size, so it has to start over.
       texture.dispose();
-      texture.image = image;
+      if (RELIEFS[name]) photos[name] = Object.assign(texture, readRelief(image, RELIEFS[name]));
+      else texture.image = image;
       texture.needsUpdate = true;
     } catch {
       // It stays plain.
@@ -101,7 +137,7 @@ export const noiseUniform = () => ({ tNoise: { value: noiseMap() } });
  * The sky in a direction: the sunset photo, a painted sky with moving clouds, or some of each.
  * With a `blur` of 4 or more, it's only the glow of that part of the sky.
  */
-const GLSL_SKY = `
+export const GLSL_SKY = `
   uniform sampler2D tSky,tNight;
   uniform vec2 uAhead,uNightAhead;uniform vec3 uMoonDir;
   uniform float uGateNight,uPhoto,uStorm,uStars,uDaylight,uFlash,uTime;
@@ -664,7 +700,7 @@ export const SEA_FRAGMENT = `precision highp float;varying vec4 vM;varying vec3 
       refl=mix(refl,m,mix(.62,.94,uGateNear));}
     vec2 duv=(p-uBox.xy)/uBox.zw;
     float inside=step(0.,duv.x)*step(duv.x,1.)*step(0.,duv.y)*step(duv.y,1.);
-    float h=max(-6.,mix(-6.,texture2D(tDepth,duv).r*12.-6.,inside)+uLift);
+    float h=max(-6.,mix(-6.,texture2D(tDepth,duv).b,inside)+uLift);
     // Clear over the sand, turquoise on the shelf, then deep.
     vec3 deep=vec3(.004,.12,.165),shelf=vec3(.01,.36,.37),clear=vec3(.34,.50,.36);
     refl*=mix(vec3(.72,.92,1.02),vec3(.92,.97,1.),uGateNear);

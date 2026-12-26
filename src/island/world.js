@@ -14,24 +14,23 @@ import {
   createStars,
   createGrass,
   createTrees,
-  finishLand,
   finishPaint,
   GLSL_NOISE,
   noiseUniform,
   SEA_FRAGMENT,
   SEA_VERTEX,
   seaShape,
-  shadeLand,
   SKY_FRAGMENT,
   skyLight,
-  trailMaterial,
 } from './finish.js';
 import { createFilm } from './film.js';
 import { createGate } from './gate.js';
 import { makeHiker, makePet } from './hiker.js';
-import { centerZ, clamp, fbm, mix, noise, ridged, seeded, smooth } from './math.js';
+import { createLand } from './land.js';
+import { centerZ, clamp, mix, noise, ridged, seeded, smooth } from './math.js';
 import { createSheet } from './sheet.js';
 import { blankSky, blendSky, C, SKIES } from './skies.js';
+import { createTerrain } from './terrain.js';
 
 /* The 3D island. Height above the sea is money: the ridge is your savings at
    each age, x runs through your life, and sea level is nothing left.
@@ -40,12 +39,8 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
   const TAU = Math.PI * 2;
   const X0 = -85,
     X1 = 85; // where the first and last ages sit
-  const GX = small ? 230 : 300,
-    GZ = small ? 116 : 150;
   const MINX = -190,
-    MAXX = 190,
-    MINZ = -95,
-    MAXZ = 80;
+    MAXX = 190;
   const PEAK = 45,
     SHORE = 1.4; // units above the sea for the most money, and for $0.01
   const CURVE = 300;
@@ -135,136 +130,39 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
   // Everything on the island is in one group, so all of it can rise from the sea at once.
   const isle = new T.Group();
   scene.add(isle);
-  const count = (GX + 1) * (GZ + 1);
-  const pos = new Float32Array(count * 3),
-    nor = new Float32Array(count * 3);
-  const slopeOf = new Float32Array(count),
-    baseOf = new Float32Array(count),
-    curveAt = new Float32Array(count);
-  const heights = new Float32Array(count);
-  const DX = (MAXX - MINX) / GX,
-    DZ = (MAXZ - MINZ) / GZ;
-  const curveIndex = (x) => clamp(((x - MINX) / (MAXX - MINX)) * CURVE, 0, CURVE - 0.001);
-  for (let j = 0, i = 0; j <= GZ; j++) {
-    for (let k = 0; k <= GX; k++, i++) {
-      const x = MINX + k * DX,
-        z = MINZ + j * DZ;
-      const n = fbm(x * 0.028 + 40, z * 0.028 + 7) * 2 - 1;
-      const back = z < centerZ(x) ? 1.25 : 1;
-      let d = Math.max(0, Math.abs(z - centerZ(x)) - 1.7) / ((33 + 10 * n) * back);
-      d = Math.max(0, d + (fbm(x * 0.06, z * 0.06 + 30) - 0.47) * 0.5 * smooth(0, 0.3, d));
-      const spur = ridged(x * 0.05 + 3, z * 0.035 + 8);
-      const g =
-        Math.pow(Math.max(0, 1 - d), 1.75) * (1 - 0.95 * (0.92 - spur) * smooth(0.02, 0.26, d));
-      const r = Math.hypot(x - LIGHT_X, z - LIGHT_Z);
-      slopeOf[i] = g;
-      baseOf[i] =
-        -7 * smooth(0.5, 1.15, d) +
-        (fbm(x * 0.12, z * 0.12) - 0.45) * 1.6 * smooth(0.05, 0.4, d) +
-        7.5 * Math.exp(-((r / 7.5) ** 2)) -
-        11 * smooth(18, 60, Math.max(X0 - x, x - X1));
-      curveAt[i] = curveIndex(x + (fbm(x * 0.04 + 90, z * 0.04) - 0.47) * 34 * smooth(0, 0.55, d));
-      pos[i * 3] = x;
-      pos[i * 3 + 2] = z;
-    }
-  }
-  const triangles = new Uint32Array(GX * GZ * 6);
-  for (let j = 0, q = 0; j < GZ; j++)
-    for (let k = 0; k < GX; k++) {
-      const a = j * (GX + 1) + k,
-        b = a + 1,
-        c = a + GX + 1,
-        d = c + 1;
-      if ((j + k) % 2) triangles.set([a, c, b, b, c, d], q);
-      else triangles.set([a, c, d, a, d, b], q);
-      q += 6;
-    }
-  const ground = new T.BufferGeometry();
-  ground.setAttribute('position', new T.BufferAttribute(pos, 3).setUsage(T.DynamicDrawUsage));
-  ground.setAttribute('normal', new T.BufferAttribute(nor, 3).setUsage(T.DynamicDrawUsage));
-  const shade = new Float32Array(count).fill(1);
-  ground.setAttribute('aShade', new T.BufferAttribute(shade, 1).setUsage(T.DynamicDrawUsage));
-  ground.setIndex(new T.BufferAttribute(triangles, 1));
-  const landUniforms = { uStep: { value: 9 }, uNight: { value: 0 } };
-  const landMaterial = new T.MeshLambertMaterial({ color: 0xffffff });
-  landMaterial.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, landUniforms);
-    finishLand(shader, photos, { shore: SHORE, isSmall: small });
-  };
-  const land = new T.Mesh(ground, landMaterial);
-  land.castShadow = land.receiveShadow = true;
-  land.frustumCulled = false;
-  isle.add(land);
-
-  const depthData = new Uint8Array(count);
-  const depthMap = new T.DataTexture(depthData, GX + 1, GZ + 1, T.RedFormat);
-  depthMap.minFilter = depthMap.magFilter = T.LinearFilter;
-  depthMap.unpackAlignment = 1;
-
   let houseX = 30;
   const curve = new Float32Array(CURVE + 1).fill(-4),
     curveFrom = new Float32Array(CURVE + 1),
     curveTo = new Float32Array(CURVE + 1);
+  const terrain = createTerrain(renderer, {
+    isSmall: small,
+    curve: { from: MINX, length: MAXX - MINX, steps: CURVE },
+    places: { light: [LIGHT_X, LIGHT_Z], ends: [X0, X1] },
+  });
+  const { heightAt } = terrain;
+  const landUniforms = {
+    uStep: { value: 9 },
+    uNight: { value: 0 },
+    uStormy: shared.uStorm,
+    uClock: shared.uTime,
+    uTowardSun: { value: new T.Vector3(0, 1, 0) },
+    uTrail: { value: new T.Vector4(X0, X1 + 5, 0, 0) },
+    uWork: { value: 0.4 },
+  };
+  const land = createLand({ photos, terrain, uniforms: landUniforms, shore: SHORE, isSmall: small });
+  isle.add(land);
 
+  /** How high the ridge is at a point along the island. */
+  const ridgeAt = (x) => {
+    const c = clamp(((x - MINX) / (MAXX - MINX)) * CURVE, 0, CURVE - 0.001);
+    return mix(curve[c | 0], curve[(c | 0) + 1], c % 1);
+  };
   function shapeLand() {
-    for (let i = 0; i < count; i++) {
-      const c = curveAt[i],
-        a = c | 0;
-      const h = mix(curve[a], curve[a + 1], c - a) * slopeOf[i] + baseOf[i];
-      heights[i] = h;
-    }
     // Level spots for the house and for the hiker to set out from.
-    const startY = heightAt(X0, centerZ(X0));
-    const hx = houseX,
-      hz = centerZ(hx) + 17,
-      pad = Math.max(2.6, heightAt(hx, hz));
-    for (let i = 0; i < count; i++) {
-      const r = Math.hypot(pos[i * 3] - hx, pos[i * 3 + 2] - hz);
-      if (r < 13) heights[i] = mix(pad, heights[i], smooth(6.5, 13, r));
-      const near = Math.hypot(pos[i * 3] - X0, pos[i * 3 + 2] - centerZ(X0));
-      if (near < 9) heights[i] = mix(startY, heights[i], smooth(3.6, 9, near));
-      pos[i * 3 + 1] = heights[i];
-      depthData[i] = clamp((heights[i] + 6) * 21.25, 0, 255);
-    }
-    const row = GX + 1;
-    for (let j = 0, i = 0; j <= GZ; j++)
-      for (let k = 0; k <= GX; k++, i++) {
-        const nx = (heights[k ? i - 1 : i] - heights[k < GX ? i + 1 : i]) / (2 * DX);
-        const nz = (heights[j ? i - row : i] - heights[j < GZ ? i + row : i]) / (2 * DZ);
-        const l = 1 / Math.sqrt(nx * nx + 1 + nz * nz);
-        nor[i * 3] = nx * l;
-        nor[i * 3 + 1] = l;
-        nor[i * 3 + 2] = nz * l;
-      }
-    ground.attributes.position.needsUpdate =
-      ground.attributes.normal.needsUpdate =
-      depthMap.needsUpdate =
-        true;
-  }
-  /** Darkens the ground around a point, for the soft shade under things. */
-  function shadeAround(x, z, radius, amount) {
-    const reach = radius * 1.6;
-    const [k0, k1] = [x - reach, x + reach].map((v) => clamp(Math.round((v - MINX) / DX), 0, GX));
-    const [j0, j1] = [z - reach, z + reach].map((v) => clamp(Math.round((v - MINZ) / DZ), 0, GZ));
-    for (let j = j0; j <= j1; j++)
-      for (let k = k0; k <= k1; k++) {
-        const far = Math.hypot(MINX + k * DX - x, MINZ + j * DZ - z);
-        shade[j * (GX + 1) + k] *= 1 - amount * smooth(reach, radius * 0.4, far);
-      }
-  }
-  function heightAt(x, z) {
-    const u = clamp((x - MINX) / DX, 0, GX - 0.001),
-      v = clamp((z - MINZ) / DZ, 0, GZ - 0.001);
-    const k = u | 0,
-      j = v | 0,
-      fx = u - k,
-      fz = v - j,
-      i = j * (GX + 1) + k;
-    return mix(
-      mix(heights[i], heights[i + 1], fx),
-      mix(heights[i + GX + 1], heights[i + GX + 2], fx),
-      fz,
-    );
+    terrain.carve(curve, {
+      house: [houseX, centerZ(houseX) + 17, Math.max(2.6, ridgeAt(houseX) * 0.3 + 0.6)],
+      start: [X0, centerZ(X0), ridgeAt(X0)],
+    });
   }
 
   // ---------- far ranges, so the world doesn't end at the water ----------
@@ -317,8 +215,8 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     tMirror: { value: mirror.texture },
     uMirror: { value: mirrorMatrix },
     uUseMirror: { value: 1 },
-    tDepth: { value: depthMap },
-    uBox: { value: new T.Vector4(MINX, MINZ, MAXX - MINX, MAXZ - MINZ) },
+    tDepth: terrain.uniforms.tFace,
+    uBox: terrain.uniforms.uLandBox,
     uCam: { value: camera.position },
     uFog: { value: new T.Vector2(170, 760) },
     tWaves: { value: photos.waves },
@@ -448,6 +346,10 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
   isle.add(grass.mesh);
   const mat4 = new T.Matrix4();
   function plantTrees(withShade) {
+    const dark = [
+      [houseX, centerZ(houseX) + 17, 9, 0.8],
+      [LIGHT_X, LIGHT_Z, 5.2, 0.7],
+    ];
     const hx = house.position.x,
       hz = house.position.z;
     treeAt.forEach((t, i) => {
@@ -467,8 +369,9 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
         n = Math.sin(t.turn) * s;
       mat4.set(c, 0, n, t.x, 0, s, 0, y - 0.6 * s, -n, 0, c, t.z, 0, 0, 0, 1);
       forest.setMatrixAt(i, mat4);
-      if (withShade && s > 0.1) shadeAround(t.x, t.z, 1.7 * s, 0.42);
+      if (withShade && s > 0.1) dark.push([t.x, t.z, 2.6 * s, 0.5]);
     });
+    if (withShade) terrain.shadeUnder(dark);
     forest.update();
   }
 
@@ -617,32 +520,6 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
   lighthouse.add(lamp);
 
   // ---------- the path, its lanterns, the flag and the ring ----------
-  const PATH = 420;
-  const pathGeometry = new T.BufferGeometry();
-  const pathPos = new Float32Array((PATH + 1) * 6),
-    pathAge = new Float32Array((PATH + 1) * 2),
-    pathIndex = [];
-  for (let i = 0; i < PATH; i++) {
-    const a = i * 2;
-    pathIndex.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-  }
-  for (let i = 0; i <= PATH; i++) pathAge[i * 2] = pathAge[i * 2 + 1] = i / PATH;
-  pathGeometry.setAttribute('position', new T.BufferAttribute(pathPos, 3));
-  pathGeometry.setAttribute('aT', new T.BufferAttribute(pathAge, 1));
-  pathGeometry.setAttribute(
-    'aSide',
-    new T.BufferAttribute(
-      Float32Array.from({ length: (PATH + 1) * 2 }, (_, i) => (i % 2 ? -1 : 1)),
-      1,
-    ),
-  );
-  pathGeometry.setIndex(pathIndex);
-  const pathUniforms = { uWork: { value: 0.4 } };
-  const path = new T.Mesh(pathGeometry, trailMaterial(photos, pathUniforms));
-  path.frustumCulled = false;
-  path.receiveShadow = true;
-  isle.add(path);
-
   const MAX_LAMPS = 90;
   const lampGeometry = new T.BufferGeometry();
   const lampPos = new Float32Array(MAX_LAMPS * 3),
@@ -1110,7 +987,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
       homePop = still ? 1 : 0;
       for (const [k, h] of Object.entries(homes)) h.visible = k === homeShown;
     }
-    pathUniforms.uWork.value = clamp(
+    landUniforms.uWork.value = clamp(
       (plan.retireAge - plan.firstAge) / (plan.lastAge - plan.firstAge),
       0,
       1,
@@ -1150,24 +1027,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
       (x, z) => smooth(6.2, 7.6, Math.hypot(x - houseX, z - hz)),
       isRough ? frames % 3 : null,
     );
-    if (!isRough) {
-      shadeLand(shade, heights, GX, GZ, DX, DZ);
-      shadeAround(houseX, hz, 6.6, 0.45);
-      shadeAround(LIGHT_X, LIGHT_Z, 3.4, 0.4);
-      ground.attributes.aShade.needsUpdate = true;
-    }
     if (!isMoving) plantTrees(!isRough);
-    for (let i = 0; i <= PATH; i++) {
-      const x = mix(X0, X1 + 5, i / PATH),
-        z = centerZ(x),
-        dz = centerZ(x + 0.5) - centerZ(x - 0.5);
-      const l = Math.hypot(1, dz),
-        nx = (-dz / l) * 0.95,
-        nz = (1 / l) * 0.95;
-      const y = Math.max(heightAt(x, z), heightAt(x + nx, z + nz), heightAt(x - nx, z - nz)) + 0.22;
-      pathPos.set([x + nx, y, z + nz, x - nx, y, z - nz], i * 6);
-    }
-    pathGeometry.attributes.position.needsUpdate = true;
     const ages = plan.lastAge - plan.firstAge;
     lampGeometry.setDrawRange(0, Math.min(MAX_LAMPS, ages + 1));
     for (let i = 0; i <= ages && i < MAX_LAMPS; i++) {
@@ -1625,7 +1485,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     const age = walkAge ?? plan.firstAge,
       x = xOf(age),
       z = centerZ(x);
-    const y = Math.max(-0.4, heightAt(x, z)) + mix(0.41, 0.2, smooth(2.4, 3.4, x - X0));
+    const y = Math.max(-0.4, heightAt(x, z)) + mix(0.41, 0.03, smooth(2.4, 3.4, x - X0));
     walkerAt.set(x, y, z);
     walkers.position.copy(walkerAt);
     lantern.position.set(x + 1.1, y + 3, z);
@@ -1788,11 +1648,11 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
       blendSky(skyGoal, SKIES.night, SKIES.hero, dawn);
       if (isFull && arrival > 5) skyGoal.stars *= 0.2;
       sunGoal.set(0.72, mix(-0.06, 0.17, dawn), -0.66);
-      lightFrom.set(0.66, 0.55, 0.42);
+      lightFrom.set(0.9, 0.42, 0.26);
     } else if (walkAge === null) {
       blendSky(skyGoal, SKIES.hero, SKIES.hero, 0);
       sunGoal.set(0.72, 0.17, -0.66);
-      lightFrom.set(0.72, 0.52, 0.5);
+      lightFrom.set(0.9, 0.42, 0.26);
     } else {
       const span = Math.max(1, plan.retireAge - plan.firstAge),
         rest = Math.max(1, plan.lastAge - plan.retireAge);
@@ -1917,6 +1777,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
       m.position.set(eye.x, 0, eye.z);
     }
     landUniforms.uNight.value = night;
+    landUniforms.uTowardSun.value.copy(sun.position).normalize();
     lampUniforms.uGlow.value = mix(0.5, 1, night);
     M.window.emissiveIntensity = mix(0.18, 1.5, Math.max(night, storm * 0.6));
     for (const r of ranges) r.material.color.copy(skyNow.ground).lerp(skyNow.low, r.userData.haze);
