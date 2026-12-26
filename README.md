@@ -16,7 +16,7 @@ How soon can you retire, and will the money last? This calculator for U.S. house
 - Compares keeping the house, buying smaller, and selling to rent, including the tax on the sale.
 - Shows four quick tips on a first visit, and again from "How to use this".
 - Works out what would get you there sooner: spending less, saving more, part-time work, or selling.
-- Draws the same plan as a 3D island you can turn, zoom and walk along. Its mountain is your savings at each age, and storms show what could go wrong. Three taps on the treasure chest on the main page open it, with a chime for each. The page you came from gets pulled through a gate in the sea. A fanfare plays while the island rises, the camera goes once around it with a close look at the sights, and a narrator welcomes you and says what each one means. The sound follows the music setting, and Skip goes straight to the controls.
+- Draws the same plan as a 3D island you can turn, zoom and walk along. Its mountain is your savings at each age, and storms show what could go wrong. Three taps on the treasure chest on the main page open it, with a chime for each. The page you came from gets pulled through a gate in the sea, where the doors swing open on a sunrise. A fanfare plays while the island rises, the camera goes once around it with a close look at the sights, and a narrator welcomes you and says what each one means. The sound follows the music setting, and Skip goes straight to the controls.
 - Works for any adult age, single or married, with or without a house, a 401(k) or a Roth.
 
 The numbers that show at first are made up. What you type is saved only in your own browser. The pages have no analytics, and the only outside request they make is for fonts from Google Fonts.
@@ -45,6 +45,14 @@ The 3D page lowers its detail a step at a time on phones that can't keep up: fir
 
 The photos in `assets/island/` are from [Poly Haven](https://polyhaven.com) (The Sky Is On Fire, Rock 05, Aerial Grass Rock, Sandstone Cracks and Brown Planks 04), which are free for any use under CC0. They were resized and evened out.
 
+The sea gate, its cliffs, pines and night sky are made by the scripts in `art/gate/`. [Blender](https://www.blender.org) works out the moonlight, lantern light and dawn light once, and the page only mixes the three, so phones can keep up. You only need these to change the gate:
+
+```sh
+pip install bpy numpy pillow
+python art/gate/light.py bake /tmp/gate 1 20   # about 15 minutes
+python art/gate/export.py /tmp/gate assets/gate
+```
+
 ## Tests
 
 You need Node 22 or later, and Python 3 for the reference check.
@@ -72,6 +80,7 @@ Both run on every push.
 | `src/ui/`                                         | Drawing the page, the hill, the opening and the question-by-question guide                  |
 | `src/island/`                                     | The 3D page. `world.js` draws it, `plans.js` and `cards.js` turn results into what it shows |
 | `3d/index.html`                                   | The 3D page's markup                                                                        |
+| `art/gate/`                                       | Python and Blender scripts that make the pictures and shapes in `assets/gate/`              |
 | `vendor/`                                         | three.js, unchanged                                                                         |
 | `tests/`                                          | Unit tests, and the Python reference model in `support/`                                    |
 

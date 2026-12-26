@@ -11,17 +11,22 @@ import { createBirds } from './birds.js';
 import { createBoat } from './boat.js';
 import {
   boulderShape,
+  createStars,
   createGrass,
   createTrees,
   finishLand,
   finishPaint,
+  GLSL_NOISE,
   noiseUniform,
   SEA_FRAGMENT,
+  SEA_VERTEX,
+  seaShape,
   shadeLand,
   SKY_FRAGMENT,
   skyLight,
   trailMaterial,
 } from './finish.js';
+import { createFilm } from './film.js';
 import { createGate } from './gate.js';
 import { makeHiker, makePet } from './hiker.js';
 import { centerZ, clamp, fbm, mix, noise, ridged, seeded, smooth } from './math.js';
@@ -80,6 +85,12 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     uDaylight: { value: 1 },
     ...noiseUniform(),
     tSky: { value: photos.sky },
+    // The night over the gate, and which way the gate is.
+    tNight: { value: photos.night },
+    uGateNight: { value: 0 },
+    uAhead: { value: new T.Vector2(0, -1) },
+    uNightAhead: { value: new T.Vector2(0, -1) },
+    uMoonDir: { value: new T.Vector3(0, 0.24, -1).normalize() },
   };
 
   const sky = new T.Mesh(
@@ -97,6 +108,9 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
   sky.renderOrder = -10;
   sky.frustumCulled = false;
   scene.add(sky);
+  const stars = createStars(shared, small);
+  stars.visible = false;
+  scene.add(stars);
 
   const sun = new T.DirectionalLight(0xffffff, 3);
   sun.castShadow = true;
@@ -259,7 +273,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     [540, 78, 9, 0.72],
     [680, 118, 21, 0.86],
   ].map(([far, tall, seed, haze]) => {
-    const steps = 260,
+    const steps = 900,
       v = [],
       ix = [];
     for (let i = 0; i <= steps; i++) {
@@ -269,7 +283,8 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
       const h =
         ridged(cx * 3.4 + seed, cz * 3.4 + seed) ** 2 *
         tall *
-        smooth(0.28, 0.7, noise(cx * 1.7 + seed * 2, cz * 1.7 + 5));
+        smooth(0.28, 0.7, noise(cx * 1.7 + seed * 2, cz * 1.7 + 5)) *
+        (0.86 + 0.28 * ridged(cx * 24 + seed, cz * 24));
       v.push(cx * far, -2, cz * far, cx * far, h - 1, cz * far);
       if (i < steps) {
         const k = i * 2;
@@ -287,7 +302,11 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
   });
 
   // ---------- the sea ----------
-  const mirror = new T.WebGLRenderTarget(small ? 420 : 720, small ? 420 : 720, { samples: 0 });
+  const mirror = new T.WebGLRenderTarget(small ? 512 : 900, small ? 512 : 900, {
+    samples: 0,
+    // Finer steps, so the dark water has no bands and bright things stay bright in it.
+    type: T.HalfFloatType,
+  });
   const mirrorCamera = new T.PerspectiveCamera();
   const mirrorMatrix = new T.Matrix4();
   /** Things a phone leaves out of the reflection. */
@@ -302,13 +321,21 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     uBox: { value: new T.Vector4(MINX, MINZ, MAXX - MINX, MAXZ - MINZ) },
     uCam: { value: camera.position },
     uFog: { value: new T.Vector2(170, 760) },
+    tWaves: { value: photos.waves },
+    uFacing: { value: new T.Vector2(0, -1) },
+    uSwell: { value: 0 },
+    tShore: { value: null },
+    uShoreBox: { value: new T.Vector4(0, 0, 1, 1) },
+    uGateAt: { value: new T.Vector3() },
+    uGateNear: { value: 0 },
+    uLampOn: { value: 0 },
+    uDoor: { value: 0 },
   };
   const sea = new T.Mesh(
-    new T.PlaneGeometry(5200, 5200).rotateX(-Math.PI / 2),
+    seaShape(small),
     new T.ShaderMaterial({
       uniforms: seaUniforms,
-      vertexShader:
-        'uniform mat4 uMirror;varying vec4 vM;varying vec3 vP;void main(){vP=position;vM=uMirror*vec4(position,1.);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      vertexShader: SEA_VERTEX,
       fragmentShader: SEA_FRAGMENT,
     }),
   );
@@ -1181,10 +1208,31 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
   }
 
   // ---------- the way in ----------
-  const gate = createGate(glow);
-  gate.group.visible = false;
+  /** The gate, or null until its pictures are here. */
+  let gate = null;
+  const film = createFilm(renderer, { isSmall: small });
+  const beamsFrom = new T.Vector2();
   const sheet = createSheet();
-  scene.add(gate.group, sheet.mesh);
+  scene.add(sheet.mesh);
+  function setGate(assets) {
+    if (!assets || gate) return;
+    gate = createGate(
+      assets,
+      {
+        uTime: shared.uTime,
+        tWaves: seaUniforms.tWaves,
+        tRock: { value: photos.rock },
+        noise: noiseUniform(),
+        GLSL_NOISE,
+      },
+      { isSmall: small },
+    );
+    gate.group.visible = false;
+    const { x, z, w, d } = assets.about.shore;
+    seaUniforms.tShore.value = assets.shore;
+    seaUniforms.uShoreBox.value.set(x, z, w, d);
+    scene.add(gate.group);
+  }
   /** Seconds since the gate started to open, or 0 while it waits. Null once inside. */
   let arrival = null,
     timing = ARRIVAL,
@@ -1192,6 +1240,10 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     isGateWaiting = false,
     wantsFireworks = false,
     needsShadowsAtHome = false;
+  /** Where the moon is, in radians right of the gate. The painted night has it here too. */
+  const MOON = -0.113;
+  /** Seconds spent looking at the gate, while the camera slowly drifts in. */
+  let waited = 0;
   /** How far down the island starts, which is just enough to hide the flag. */
   let sunkenBy = 66;
   const shadowsAtHome = new T.Matrix4();
@@ -1215,6 +1267,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     arrival = 0;
     timing = isShort ? SHORT_ARRIVAL : ARRIVAL;
     isGateWaiting = !isShort;
+    waited = 0;
     wantsFireworks = !isShort && plan.shortAge === null;
     if (page) sheet.show(page);
     morph = homePop = 1;
@@ -1225,11 +1278,13 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     fire.visible = false;
     snapNext = needsShadowsAtHome = true;
     // Nobody misses a little sharpness while everything is moving.
+    arrivalIsHeavy = isShort;
     if (small) resizeBuffer();
     fitView();
   }
 
   function moveArrival(dt) {
+    if (isGateWaiting) waited += dt;
     if (!isGateWaiting && !sheet.isShowing) {
       // Frames come at uneven times, and following each one exactly would make the camera shiver.
       arrivalPace = mix(arrivalPace, dt, 0.12);
@@ -1238,6 +1293,12 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     if (wantsFireworks && arrival > timing.fireworks) {
       wantsFireworks = false;
       api.celebrate();
+    }
+    const isHeavy = timing !== ARRIVAL || arrival > ARRIVAL.throughLight[1];
+    if (small && isHeavy !== arrivalIsHeavy) {
+      // Nobody sees it change inside the light.
+      arrivalIsHeavy = isHeavy;
+      resizeBuffer();
     }
     if (arrival >= timing.end) {
       arrival = null;
@@ -1257,33 +1318,87 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
       mist.material.opacity = burst * 0.5;
       mist.material.color.copy(skyNow.low);
     }
-    gate.group.visible = timing === ARRIVAL && arrival !== null && arrival < 4.4;
+    if (!gate) return;
+    // Until the last of its pillars are behind the camera.
+    const wasVisible = gate.group.visible;
+    gate.group.visible = timing === ARRIVAL && arrival !== null && arrival < 8.4;
+    if (wasVisible && !gate.group.visible) film.rest();
     if (!gate.group.visible) return;
     const a = baseAngle,
       d = gateDistance(fitDistance);
+    shared.uAhead.value.set(Math.sin(a), -Math.cos(a));
+    // A wide screen has room for the moon beside the title. A narrow one has it over a tower.
+    const isWide = smooth(0.7, 1.4, width / height),
+      aside = a - 0.31 * isWide,
+      up = mix(0.2, 0.285, isWide);
+    shared.uNightAhead.value.set(Math.sin(aside), -Math.cos(aside));
+    shared.uMoonDir.value
+      .set(
+        Math.sin(aside + MOON) * Math.cos(up),
+        Math.sin(up),
+        -Math.cos(aside + MOON) * Math.cos(up),
+      )
+      .normalize();
     gate.group.position.set(HOME.x - Math.sin(a) * d, 0, HOME.z + Math.cos(a) * d);
     gate.group.rotation.y = -a;
   }
 
   /** The hiker's lantern lights the gate until the camera is through, then goes back. */
   function lightArrival() {
-    const atGate = gate.group.visible;
-    if (atGate) {
-      lantern.intensity = gate.update(
-        smooth(...ARRIVAL.doorsOpen, arrival),
-        time,
-        eye.distanceTo(gate.group.position),
-      );
-      lantern.position.set(0, 12, 16).applyMatrix4(gate.group.matrixWorld);
-    }
-    lantern.distance = atGate ? 90 : 26;
-    lantern.decay = atGate ? 1.1 : 1.4;
+    const atGate = Boolean(gate?.group.visible);
+    const night = atGate ? nightAtGate() : 0;
+    shared.uGateNight.value = night;
+    stars.visible = night > 0.01;
+    stars.material.uniforms.uDots.value = renderer.getPixelRatio();
+    seaUniforms.uGateNear.value = atGate ? 1 - smooth(6.4, 8.2, arrival) : 0;
+    seaUniforms.uSwell.value =
+      arrival === null || timing !== ARRIVAL ? 0 : 1 - smooth(7, 12, arrival);
+    if (!atGate) return;
+    lantern.intensity = 0;
+    const open = smooth(...ARRIVAL.doorsOpen, arrival);
+    const { uGateAt, uLampOn, uDoor } = seaUniforms;
+    uGateAt.value.set(gate.group.position.x, gate.group.position.z, 0);
+    uLampOn.value = 1;
+    uDoor.value = open;
+    gate.update(open, time, camera, lampUniforms.uScale.value);
+    gate.setSunrise(
+      1 - night,
+      tmpColor.setRGB(0.028, 0.07, 0.125).lerp(skyNow.low, (1 - night) * 0.6),
+    );
+  }
+
+  /** The painted night gives way to the sunrise while the light fills the view. */
+  const nightAtGate = () =>
+    1 - smooth(ARRIVAL.throughLight[1] - 0.25, ARRIVAL.throughLight[1] + 0.25, arrival);
+
+  function flashNow() {
+    const [begins, full, holds, clears] = ARRIVAL.throughLight;
+    return 0.86 * smooth(begins, full, arrival) ** 1.6 * (1 - smooth(holds, clears, arrival));
+  }
+
+  /** The way in, as a film camera would see it. */
+  function drawOnFilm() {
+    const open = smooth(...ARRIVAL.doorsOpen, arrival);
+    tmp.copy(gate.heart).applyMatrix4(gate.group.matrixWorld).project(camera);
+    beamsFrom.set(tmp.x * 0.5 + 0.5, tmp.y * 0.5 + 0.5);
+    const isAhead = tmp.z < 1 ? 1 : 0;
+    const settled = smooth(6.4, 8.4, arrival);
+    film.draw(scene, camera, {
+      glow: 0.85 * (1 - settled),
+      beams: open * 0.75 * isAhead,
+      from: beamsFrom,
+      // About as wide as the doorway looks from here.
+      spread: clamp(11 / (0.69 * Math.max(8, eye.distanceTo(gate.group.position))), 0.05, 1.2),
+      flash: flashNow(),
+      edges: 0.42 * (1 - settled),
+      time,
+    });
   }
 
   function moveSheet(dt) {
     if (!sheet.isShowing) return;
     // Into the doors if they're there, or else out to the horizon.
-    if (gate.group.visible && isGateWaiting) {
+    if (gate?.group.visible && isGateWaiting) {
       tmp.set(0, 9, 0).applyMatrix4(gate.group.matrixWorld).project(camera);
     } else tmp.set(0, -0.12, 0);
     sheet.move(dt, tmp, width / height);
@@ -1317,6 +1432,18 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     renderer.shadowMap.needsUpdate = true;
     drawMirror();
     renderer.render(scene, camera);
+    if (gate && !still) {
+      const everything = {
+        glow: 1,
+        beams: 1,
+        from: beamsFrom,
+        spread: 1,
+        flash: 0,
+        edges: 0,
+        time: 0,
+      };
+      film.draw(scene, camera, everything);
+    }
     for (const [thing, visible, frustumCulled] of changed)
       Object.assign(thing, { visible, frustumCulled });
     shadowDirty = true;
@@ -1357,6 +1484,10 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
       const spot = getFlight()(arrival);
       eye.set(...spot.eye);
       look.set(...spot.look);
+      // Drifting in while it waits, and rocking a little with the swell.
+      const back = 13 * Math.exp(-waited * 0.16) * (1 - smooth(0, 3, arrival));
+      eye.x -= shared.uAhead.value.x * back;
+      eye.z -= shared.uAhead.value.y * back;
     } else {
       const { distance, height: up, turn, aim } = cameraOnShortArrival(arrival, fitDistance);
       const a = baseAngle + turn;
@@ -1364,7 +1495,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
       look.copy(HOME).setY(aim);
     }
     const settled = smooth(...timing.settles, arrival);
-    eye.y += Math.sin(time * 0.9) * 0.35 * (1 - settled);
+    eye.y += Math.sin(time * 0.9) * 0.3 * (1 - settled);
     eye.lerp(eyeGoal, settled);
     look.lerp(lookGoal, settled);
     offset[0] = offX * settled;
@@ -1647,8 +1778,13 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
 
   function chooseSky() {
     if (arrival !== null) {
-      const dawn = smooth(...timing.sunrise, arrival);
+      const isFull = timing === ARRIVAL;
+      // The first of the dawn comes all at once, inside the light.
+      const dawn = isFull
+        ? 0.45 * smooth(4.7, 5.4, arrival) + 0.55 * smooth(...timing.sunrise, arrival)
+        : smooth(...timing.sunrise, arrival);
       blendSky(skyGoal, SKIES.night, SKIES.hero, dawn);
+      if (isFull && arrival > 5) skyGoal.stars *= 0.2;
       sunGoal.set(0.72, mix(-0.06, 0.17, dawn), -0.66);
       lightFrom.set(0.66, 0.55, 0.42);
     } else if (walkAge === null) {
@@ -1697,7 +1833,8 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     // Too small to miss in a phone's reflection. Shadows are drawn along with it, and need them.
     const left = small && !renderer.shadowMap.needsUpdate ? tiny.filter((m) => m.visible) : [];
     for (const m of left) m.visible = false;
-    sea.visible = boat.wake.visible = rain.visible = sheet.mesh.visible = false;
+    const hasStars = stars.visible;
+    sea.visible = boat.wake.visible = rain.visible = sheet.mesh.visible = stars.visible = false;
     sky.position.copy(mirrorCamera.position);
     renderer.clippingPlanes = [cut];
     renderer.setRenderTarget(mirror);
@@ -1707,6 +1844,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     sea.visible = boat.wake.visible = true;
     rain.visible = isRaining;
     sheet.mesh.visible = hasSheet;
+    stars.visible = hasStars;
     for (const m of left) m.visible = true;
   }
 
@@ -1739,9 +1877,10 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
 
     storm = Math.abs(stormGoal - storm) < 0.004 ? stormGoal : mix(storm, stormGoal, ease(1.8));
     chooseSky();
-    blendSky(skyNow, blendSky(skyTemp, skyNow, skyNow, 0), skyGoal, ease(2.6));
+    const isInLight = arrival !== null && timing === ARRIVAL && arrival > 4.5 && arrival < 6.5;
+    blendSky(skyNow, blendSky(skyTemp, skyNow, skyNow, 0), skyGoal, ease(isInLight ? 9 : 2.6));
     sunFrom.copy(shared.uSunDir.value);
-    shared.uSunDir.value.lerp(sunGoal, ease(1.6)).normalize();
+    shared.uSunDir.value.lerp(sunGoal, ease(isInLight ? 6 : 1.6)).normalize();
     shared.uStars.value = skyNow.stars;
     shared.uStorm.value = storm;
     shared.uPhoto.value = skyNow.photo;
@@ -1780,6 +1919,15 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     M.window.emissiveIntensity = mix(0.18, 1.5, Math.max(night, storm * 0.6));
     for (const r of ranges) r.material.color.copy(skyNow.ground).lerp(skyNow.low, r.userData.haze);
     for (const r of ranges) r.material.color.lerp(tmpColor.set('#8f7394'), 0.55 * skyNow.photo);
+    const { value: gateNight } = shared.uGateNight;
+    if (gateNight > 0) {
+      ranges.forEach((r, i) => {
+        r.material.color.lerp(
+          tmpColor.setRGB(0.013 + i * 0.006, 0.036 + i * 0.017, 0.07 + i * 0.028),
+          gateNight,
+        );
+      });
+    }
     for (const c of clouds) {
       c.position.x += c.userData.speed * dt * (still ? 0 : 1 + storm * 5);
       if (c.position.x > 190) c.position.x = -190;
@@ -1796,6 +1944,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
         mix(1, 1.35, storm) *
         mix(1, 0.5, night) *
         0.55 *
+        (1 - shared.uGateNight.value) *
         smooth(10, -20, side);
     }
 
@@ -1931,8 +2080,13 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     eye.y = Math.max(eye.y, heightAt(eye.x, eye.z) + isle.position.y + 2.5);
     camera.position.copy(eye);
     camera.lookAt(look);
+    if (arrival !== null && timing === ARRIVAL)
+      camera.rotateZ(Math.sin(time * 0.55) * 0.006 * (1 - smooth(5, 9, arrival)));
     camera.setViewOffset(width, height, offset[0], offset[1], width, height);
     camera.updateMatrixWorld();
+    const e = camera.matrixWorld.elements,
+      flat = Math.hypot(e[8], e[10]) || 1;
+    seaUniforms.uFacing.value.set(-e[8] / flat, -e[10] / flat);
     moveSheet(dt);
   }
 
@@ -1953,7 +2107,8 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     if (level < 2 && (!small || arrival !== null || frames % 2 === 0)) drawMirror();
     seaUniforms.uUseMirror.value = level < 2 ? 1 : 0;
     sky.position.copy(camera.position);
-    renderer.render(scene, camera);
+    if (gate?.group.visible) drawOnFilm();
+    else renderer.render(scene, camera);
     frames++;
   }
 
@@ -1971,11 +2126,13 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     resizeBuffer();
   }
   let bufferSize = '';
+  /** On the way in, a phone draws the gate sharply and then the island, which is more work, less so. */
+  let arrivalIsHeavy = false;
   function resizeBuffer() {
     const ratio = Math.min(
       window.devicePixelRatio || 1,
       dprCap,
-      small && arrival !== null ? 1.25 : 2,
+      small && arrival !== null ? (arrivalIsHeavy ? 1.25 : 1.5) : 2,
     );
     // Setting it again would stop everything for a moment, even at the same size.
     const size = [width, height, ratio].join();
@@ -2035,6 +2192,10 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     /** Waits outside the gate, or for a short arrival, starts just inside it. */
     arrive: startArrival,
     warmUp,
+    setGate,
+    get hasGate() {
+      return gate !== null;
+    },
     openGate() {
       isGateWaiting = false;
     },

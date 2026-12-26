@@ -16,26 +16,26 @@
 export function tourLines({ lasts, ownsHome }) {
   const lines = [
     {
-      at: 18.4,
+      at: 21,
       seconds: 5.2,
       id: 'hiker',
       text: 'This is you, at the start of the trail. Every step is a little more of your life.',
     },
     {
-      at: 24.4,
+      at: 27,
       seconds: 4.6,
       id: 'mountain',
       text: 'The mountain is your savings. The higher it climbs, the more you have.',
     },
     lasts
       ? {
-          at: 29.8,
+          at: 32.4,
           seconds: 5,
           id: 'lighthouse-reached',
           text: 'The lighthouse is where your plan ends. And your money makes it all the way there.',
         }
       : {
-          at: 29.8,
+          at: 32.4,
           seconds: 5.6,
           id: 'lighthouse-missed',
           text: 'The lighthouse is where your plan ends. Right now, the money runs out before you get there.',
@@ -44,7 +44,7 @@ export function tourLines({ lasts, ownsHome }) {
   // A renter's home on the island isn't theirs to sell.
   if (ownsHome) {
     lines.push({
-      at: 35.8,
+      at: 38.4,
       seconds: 4.4,
       id: 'house',
       text: 'And this is home. Keep it, or sell it, and see what changes.',

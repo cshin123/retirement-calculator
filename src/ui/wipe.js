@@ -72,6 +72,10 @@ export const LOADED_AHEAD = [
   '../src/island/world.js',
   '../src/island/music.js',
   '../styles/island.css',
+  '../assets/gate/shapes.bin',
+  '../assets/gate/gate-color.webp',
+  '../assets/gate/gate-light.jpg',
+  '../assets/gate/gate-bump.jpg',
 ];
 
 const JOLT = [0, -5, 5, -3, 3, 0].map((turn) => ({ transform: `rotate(${turn}deg)` }));
