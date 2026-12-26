@@ -53,6 +53,8 @@ python art/gate/light.py bake /tmp/gate 1 20   # about 15 minutes
 python art/gate/export.py /tmp/gate assets/gate
 ```
 
+Visitors see the gate as a film, up to the light behind the doors, where the island takes over. It's the same for everyone and looks better than a phone could draw it. Film it again after changing the gate, which takes about an hour and needs Playwright and ffmpeg: `node art/gate/film.cjs`. Where a film can't play, the page draws the gate itself.
+
 ## Tests
 
 You need Node 22 or later, and Python 3 for the reference check.

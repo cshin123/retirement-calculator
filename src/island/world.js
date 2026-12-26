@@ -1242,6 +1242,9 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     needsShadowsAtHome = false;
   /** Where the moon is, in radians right of the gate. The painted night has it here too. */
   const MOON = -0.113;
+  /** The film that plays over the way in, if there is one. */
+  let playing = null;
+  const arrivalIsFilmed = () => playing !== null;
   /** Seconds spent looking at the gate, while the camera slowly drifts in. */
   let waited = 0;
   /** How far down the island starts, which is just enough to hide the flag. */
@@ -1260,16 +1263,17 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
   /**
    * Puts the island under the sea, and the camera in front of the gate or just inside it.
    *
-   * @param {{isShort: boolean, page?: HTMLImageElement}} options `page` is pulled into the
-   *   scene first.
+   * @param {{isShort: boolean, page?: HTMLImageElement, film?: object}} options `page` is pulled
+   *   into the scene first. `film` plays over the way in until the light behind the doors.
    */
-  function startArrival({ isShort, page }) {
+  function startArrival({ isShort, page, film: gateFilm = null }) {
     arrival = 0;
+    playing = gateFilm;
     timing = isShort ? SHORT_ARRIVAL : ARRIVAL;
     isGateWaiting = !isShort;
     waited = 0;
     wantsFireworks = !isShort && plan.shortAge === null;
-    if (page) sheet.show(page);
+    if (page && !playing) sheet.show(page);
     morph = homePop = 1;
     finishMorph();
     sunkenBy = Math.max(40, morphTo.haveY + 14, morphTo.needY + 14);
@@ -1278,23 +1282,28 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     fire.visible = false;
     snapNext = needsShadowsAtHome = true;
     // Nobody misses a little sharpness while everything is moving.
-    arrivalIsHeavy = isShort;
+    arrivalIsHeavy = isShort || playing !== null;
     if (small) resizeBuffer();
     fitView();
   }
 
   function moveArrival(dt) {
     if (isGateWaiting) waited += dt;
-    if (!isGateWaiting && !sheet.isShowing) {
+    const filmed = playing?.follow() ?? null;
+    if (filmed !== null) {
+      arrival = Math.max(arrival, filmed);
+      arrivalPace = dt;
+    } else if (!isGateWaiting && !sheet.isShowing) {
       // Frames come at uneven times, and following each one exactly would make the camera shiver.
       arrivalPace = mix(arrivalPace, dt, 0.12);
       arrival += arrivalPace;
     }
+    playing?.clear(arrival);
     if (wantsFireworks && arrival > timing.fireworks) {
       wantsFireworks = false;
       api.celebrate();
     }
-    const isHeavy = timing !== ARRIVAL || arrival > ARRIVAL.throughLight[1];
+    const isHeavy = arrivalIsFilmed() || timing !== ARRIVAL || arrival > ARRIVAL.throughLight[1];
     if (small && isHeavy !== arrivalIsHeavy) {
       // Nobody sees it change inside the light.
       arrivalIsHeavy = isHeavy;
@@ -1321,7 +1330,8 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     if (!gate) return;
     // Until the last of its pillars are behind the camera.
     const wasVisible = gate.group.visible;
-    gate.group.visible = timing === ARRIVAL && arrival !== null && arrival < 8.4;
+    gate.group.visible =
+      timing === ARRIVAL && arrival !== null && arrival < 8.4 && !arrivalIsFilmed();
     if (wasVisible && !gate.group.visible) film.rest();
     if (!gate.group.visible) return;
     const a = baseAngle,
@@ -2094,6 +2104,8 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
 
   function draw() {
     if (!plan) return;
+    // Nobody can see it yet. It starts a little early, so the first slow frames are hidden too.
+    if (arrival !== null && arrival < ARRIVAL.throughLight[0] && playing?.isCovering) return;
     if (needsShadowsAtHome) drawShadowsAtHome();
     if (arrival !== null) {
       sun.shadow.matrix.copy(shadowsAtHome).multiply(mat4.makeTranslation(0, -isle.position.y, 0));
@@ -2204,6 +2216,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     /** Cuts to the end of the way in, as the camera settles. */
     skipArrival() {
       isGateWaiting = false;
+      playing?.stop();
       arrival = Math.max(arrival, timing.controlsReturn - 1);
       wantsFireworks = false;
     },

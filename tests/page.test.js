@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import { FIELDS } from '../src/fields.js';
 import { QUESTIONS } from '../src/ui/guide.js';
 import { placeCard, Tour, TIPS } from '../src/ui/tour.js';
+import { GATE_FILMS } from '../src/gate-films.js';
 import { LOADED_AHEAD } from '../src/ui/wipe.js';
 import { memoryStorage } from './support/household.js';
 
@@ -96,6 +97,8 @@ describe('page', () => {
 
   it('only loads files ahead that the 3D page has', async () => {
     for (const file of LOADED_AHEAD) assert.ok(await read(`3d/${file}`), file);
+    for (const { wait, open } of Object.values(GATE_FILMS))
+      for (const name of [wait, open]) assert.ok(await read(`assets/gate/${name}`), name);
   });
 
   it('asks only about boxes that exist', () => {

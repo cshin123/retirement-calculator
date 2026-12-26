@@ -1,3 +1,4 @@
+import { gateFilmFor } from '../gate-films.js';
 import { createChestPlayer } from './chest-sound.js';
 import { browserStorage, byId, prefersLessMotion } from './dom.js';
 import { drawPicture, leavePicture, prepareFonts, takePicture } from './picture.js';
@@ -29,7 +30,10 @@ function middleOf(element) {
 
 /** Starts loading the biggest parts of the 3D version, so there's less to wait for there. */
 function loadAhead(href) {
-  for (const file of ['', ...LOADED_AHEAD]) {
+  const films = Object.values(
+    gateFilmFor({ width: window.innerWidth, height: window.innerHeight }),
+  ).map((name) => `../assets/gate/${name}`);
+  for (const file of ['', ...LOADED_AHEAD, ...films]) {
     const link = document.createElement('link');
     link.rel = 'prefetch';
     link.href = new URL(file, href).href;
@@ -72,10 +76,6 @@ export const LOADED_AHEAD = [
   '../src/island/world.js',
   '../src/island/music.js',
   '../styles/island.css',
-  '../assets/gate/shapes.bin',
-  '../assets/gate/gate-color.webp',
-  '../assets/gate/gate-light.jpg',
-  '../assets/gate/gate-bump.jpg',
 ];
 
 const JOLT = [0, -5, 5, -3, 3, 0].map((turn) => ({ transform: `rotate(${turn}deg)` }));
