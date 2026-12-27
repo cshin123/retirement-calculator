@@ -16,6 +16,7 @@ import random
 import re
 import subprocess
 import sys
+from multiprocessing import Pool
 
 import numpy as np
 
@@ -27,6 +28,8 @@ from mathutils import Vector
 FPS = 60
 SECONDS = 3.0
 FILM_SIZE = 960
+#: Seconds that the glow takes to come and go, and how much smaller it's worked out than the film.
+GLOW_LINGERS, GLOW_SHRINK = 0.045, 4
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../..")
 #: How much farther back the still of the light is seen from than the film's last frame.
 PORTAL_SCALE = 1.6
@@ -260,6 +263,30 @@ def see_through(shown, solid):
     return np.dstack([color / np.maximum(cover, 1e-4)[..., None], cover])
 
 
+def film_glow(shot):
+    from develop import glow_of
+
+    path, t, mouth = shot
+    beam = 0.2 + 0.4 * smooth(0.3, 0.5, t) - 0.25 * smooth(1.7, 2.4, t) - 0.35 * smooth(2.4, 3, t)
+    halo = glow_of(path, beam=max(0, beam), source=mouth).astype(np.float32)
+    size = FILM_SIZE // GLOW_SHRINK
+    return halo.reshape(size, GLOW_SHRINK, size, GLOW_SHRINK, 3).mean((1, 3))
+
+
+def film_frame(shot):
+    """One frame with its masks beside it."""
+    from develop import develop
+    from PIL import Image
+    from scipy.ndimage import zoom
+
+    path, halo = shot
+    half = FILM_SIZE // 2
+    halo = zoom(halo, (GLOW_SHRINK, GLOW_SHRINK, 1), order=1, mode="nearest", grid_mode=True)
+    shown, solid, front = develop(path, halo=halo)
+    masks = [np.asarray(Image.fromarray(picture(m)).resize((half, half), Image.LANCZOS)) for m in (solid, front)]
+    return np.hstack([picture(shown), np.repeat(np.vstack(masks)[..., None], 3, 2)])
+
+
 def finish(folder):
     from develop import develop
     from PIL import Image
@@ -276,14 +303,16 @@ def finish(folder):
          "-r", str(FPS), "-i", "-", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", "libx264",
          "-crf", "20", "-preset", "veryslow", "-refs", "4", "-level", "4.2", "-color_primaries", "bt709", "-color_trc", "bt709",
          "-colorspace", "bt709", "-movflags", "+faststart", os.path.join(assets, "open.mp4")], stdin=subprocess.PIPE)
+    from scipy.ndimage import gaussian_filter1d
+
     track = read_track()
-    for frame in range(frames):
-        t = frame / FPS
-        beam = 0.2 + 0.4 * smooth(0.3, 0.5, t) - 0.25 * smooth(1.7, 2.4, t) - 0.35 * smooth(2.4, 3, t)
-        shown, solid, front = develop(path(f"open-{frame:03d}.exr"), beam=max(0, beam), source=track[frame])
-        masks = [np.asarray(Image.fromarray(picture(m)).resize((half, half), Image.LANCZOS)) for m in (solid, front)]
-        right = np.repeat(np.vstack(masks)[..., None], 3, 2)
-        ffmpeg.stdin.write(np.hstack([picture(shown), right]).tobytes())
+    paths = [path(f"open-{i:03d}.exr") for i in range(frames)]
+    with Pool() as pool:
+        glows = np.stack(pool.map(film_glow, [(paths[i], i / FPS, track[i]) for i in range(frames)]))
+        # A spinning coin catches the light for one frame at a time, which would make its beams flicker.
+        glows = gaussian_filter1d(glows, GLOW_LINGERS * FPS, axis=0, mode="nearest")
+        for whole in pool.imap(film_frame, zip(paths, glows)):
+            ffmpeg.stdin.write(whole.tobytes())
     ffmpeg.stdin.close()
     if ffmpeg.wait():
         raise SystemExit("ffmpeg stopped")

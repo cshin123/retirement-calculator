@@ -45,18 +45,26 @@ def beams(bright, source, reach=1.0, steps=90):
     return zoom(total, (bright.shape[0] / h, bright.shape[1] / w, 1), order=1)
 
 
-def develop(path, exposure=1.0, glow=1.0, beam=0.0, source=(0.5, 0.5)):
-    color, solid, front = read(path)
-    color = color * exposure
+def glow_of(path, exposure=1.0, glow=1.0, beam=0.0, source=(0.5, 0.5)):
+    """What the bright parts add around them."""
+    color, solid, _ = read(path)
     size = color.shape[0]
-    light = np.maximum(color - 0.9 * solid[..., None], 0)
-    light = np.minimum(light, 14)
+    light = np.minimum(np.maximum(color * exposure - 0.9 * solid[..., None], 0), 14)
     halo = sum(
         share * gaussian_filter(light, (size * width, size * width, 0))
         for width, share in ((0.006, 0.26), (0.02, 0.17), (0.055, 0.13))
     ) * glow * np.array([1, 0.72, 0.42], np.float32)
     if beam:
         halo = halo + beam * beams(np.minimum(light, 5), source) * np.array([1, 0.66, 0.34], np.float32)
+    return halo
+
+
+def develop(path, exposure=1.0, halo=None, **look):
+    """`halo` is the glow, if it has been worked out already."""
+    color, solid, front = read(path)
+    color = color * exposure
+    if halo is None:
+        halo = glow_of(path, exposure, **look)
     # The glow lies on top of the chest and, where there's no chest, on top of the page.
     solid3 = solid[..., None]
     surface = color / np.maximum(solid3, 1e-4)
