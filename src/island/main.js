@@ -381,6 +381,7 @@ function showDock() {
   byId('sheet').hidden = !isTabs || !openTabId;
   byId('top').hidden = mode === 'editor';
   document.body.classList.toggle('reading', mode === 'card');
+  document.body.classList.toggle('walking', mode === 'journey');
   document.body.classList.toggle('over', isOver);
   document.body.classList.toggle('filling', isOver && openTabId === 'numbers');
 }
