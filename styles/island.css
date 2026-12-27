@@ -1152,25 +1152,22 @@ a {
   margin-top: 12px;
   font-size: clamp(17px, 4.4vw, 22px);
 }
-#enter-choices {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
+/* Browsers can hold the music back until a tap. The way in doesn't wait for it. */
+#sound-hint {
+  position: absolute;
+  left: 16px;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  min-height: 44px;
+  margin: 0;
+  padding: 0 18px;
+  border-radius: 99px;
+  background: #0d383fb3;
+  line-height: 44px;
+  text-shadow: none;
   animation: title-in 0.8s both;
 }
-/* Foam can drift behind this one. */
-#enter-quietly {
-  text-shadow:
-    0 0 3px #05101c,
-    0 0 12px #05101c;
-}
-#enter {
-  min-height: 60px;
-  padding: 0 34px;
-  font-size: 20px;
-  box-shadow: 0 0 0 0 #ffc566aa;
-  animation: beckon 2.2s infinite;
+#sound-hint[hidden] {
+  display: none;
 }
 #skip-entrance {
   position: absolute;
@@ -1190,12 +1187,6 @@ a {
     opacity: 0;
     translate: 0 18px;
     scale: 0.96;
-  }
-}
-@keyframes beckon {
-  70%,
-  100% {
-    box-shadow: 0 0 0 22px #ffc56600;
   }
 }
 
@@ -1249,8 +1240,7 @@ a {
   translate: 0;
 }
 /* Coming from the main page, the light inside the chest keeps turning until the island is ready.
-   It's the last picture of the film of the chest, at the same size. It only turns and grows,
-   which keeps going while the page is busy building the island. */
+   It turns on from where it was on the main page. See light.css. */
 @property --hole {
   syntax: '<length>';
   inherits: false;
@@ -1264,18 +1254,6 @@ a {
   background: radial-gradient(#fff3cf, #f3a23d 22vmax, #b4560f 60vmax);
   place-content: end center;
   padding-bottom: 9vh;
-}
-.from-page #loading::before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 163.2vmax;
-  height: 163.2vmax;
-  margin: -81.6vmax 0 0 -81.6vmax;
-  background: url('../assets/chest/light.webp') 0 0/100% 100%;
-  animation: light-turn 16s linear infinite;
-  will-change: transform;
 }
 .from-page #loading-text {
   position: relative;
@@ -1296,11 +1274,6 @@ a {
 .from-page #loading.done #loading-text {
   opacity: 0;
   animation: none;
-}
-@keyframes light-turn {
-  to {
-    transform: rotate(360deg);
-  }
 }
 @keyframes light-text {
   from {

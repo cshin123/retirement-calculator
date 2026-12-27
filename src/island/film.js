@@ -186,6 +186,13 @@ export function createFilm(renderer, { isSmall, sky }) {
   }
 
   return {
+    /** Gets the graphics chip ready for what's in the scene, without developing the picture. */
+    prepare(scene, view) {
+      fit();
+      renderer.setRenderTarget(scenePicture);
+      renderer.render(scene, view);
+      renderer.setRenderTarget(null);
+    },
     /**
      * Draws the scene through the camera.
      *

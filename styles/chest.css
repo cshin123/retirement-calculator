@@ -202,6 +202,25 @@
   background: #1a0d12;
 }
 
+/* It takes over from the film, which is under it. */
+#chest-end {
+  position: fixed;
+  inset: 0;
+  z-index: 61;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.25s linear;
+}
+
+#chest-end.on {
+  opacity: 1;
+}
+
+/* A picture of the page plays its part, so there's no need to keep drawing the page. */
+.warping.has-picture main {
+  visibility: hidden;
+}
+
 .warping .chest-art {
   visibility: hidden;
 }

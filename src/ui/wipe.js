@@ -6,7 +6,7 @@ import { drawPicture, prepareFonts } from './picture.js';
 
 /** On a slow connection the sunset fills the page instead of a longer wait. */
 const LOAD_WAIT_MS = 2_500;
-/** Tells the 3D version to start inside the light. */
+/** Tells the 3D version to start inside the light, and since when it has been turning. */
 const CAME_BY_CHEST = 'came-by-chest';
 
 /** The pictures of the first two taps, in rows on one sheet, after one of the chest at rest. */
@@ -64,9 +64,9 @@ const inTime = (work) =>
   ]);
 
 /** The 3D version uses it up, so reloading it there starts the usual way. */
-function rememberTheChest() {
+function rememberTheChest(lightSince) {
   try {
-    window.sessionStorage.setItem(CAME_BY_CHEST, '1');
+    window.sessionStorage.setItem(CAME_BY_CHEST, String(lightSince));
   } catch {
     // Storage is blocked, so the 3D version starts with its usual loading screen.
   }
@@ -94,6 +94,7 @@ class Chest {
   #taps = 0;
   #sheet = null;
   #frame = 0;
+  #endTap = () => {};
   /** A picture of the page without the chest, and what the page looked like for it. */
   #picture = null;
 
@@ -129,7 +130,7 @@ class Chest {
     this.#shown.removeAttribute('style');
   }
 
-  /** Resolves once the chest is still again. */
+  /** Resolves once the chest is still again, or the next tap comes. */
   async tap() {
     this.show(this.#taps + 1);
     if (this.isOpen) return;
@@ -139,8 +140,10 @@ class Chest {
   #playTap(tap) {
     this.prepare();
     cancelAnimationFrame(this.#frame);
+    this.#endTap();
     const startedAt = performance.now();
     return new Promise((resolve) => {
+      this.#endTap = resolve;
       const draw = () => {
         const passed = Math.floor(((performance.now() - startedAt) / 1_000) * TAP_FPS);
         const at = Math.min(TAP_FRAMES - 1, passed);
@@ -199,15 +202,11 @@ export function listenToOpen3d() {
   const opening = new ChestOpening();
   const sound = createChestPlayer(browserStorage());
 
-  /** Doing the slow work between taps leaves nothing to wait for at the last one. */
+  /** Doing the slow work before the last tap leaves nothing to wait for then. */
   function getReady() {
-    if (chest.taps !== 1) return;
-    chest.getPicture();
-    try {
-      opening.warmUp();
-    } catch {
-      // It fails again when it's needed, and that's dealt with there.
-    }
+    if (chest.isOpen) return;
+    // If it fails, it fails again when it's needed, and that's dealt with there.
+    opening.warmUp(chest.getPicture()).catch(() => {});
   }
 
   async function open() {
@@ -215,8 +214,7 @@ export function listenToOpen3d() {
       await inTime(opening.load(chest.getPicture()));
       if (!chest.isOpen) return;
       sound.tap(chest.taps);
-      await opening.play(chest.place);
-      rememberTheChest();
+      rememberTheChest(await opening.play(chest.place));
       window.location.assign(link.href);
     } catch (error) {
       console.warn(error);

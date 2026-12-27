@@ -1,6 +1,6 @@
 """Films the chest. It needs bpy, numpy and Pillow in Python, and ffmpeg.
 
-    python art/chest/film.py open /tmp/chest 0 90    # the big opening, any range of frames
+    python art/chest/film.py open /tmp/chest 0 180   # the big opening, any range of frames
     python art/chest/film.py taps /tmp/chest         # the chest on the page, and the first two taps
     python art/chest/film.py portal /tmp/chest       # the light it leads to
     python art/chest/film.py track /tmp/chest        # where the chest's mouth is in each frame
@@ -24,7 +24,7 @@ import bpy
 import chest as model
 from mathutils import Vector
 
-FPS = 30
+FPS = 60
 SECONDS = 3.0
 FILM_SIZE = 960
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../..")
@@ -180,7 +180,7 @@ def shoot_open(folder, first, last, samples=48, size=FILM_SIZE):
     c = model.build()
     model.set_up_render(c["scene"], (size, size), samples)
     c["scene"].render.use_motion_blur = True
-    c["scene"].render.motion_blur_shutter = 0.5
+    c["scene"].render.motion_blur_shutter = 1
     pick = random.Random(11)
     coins = [Coin(thing, pick) for thing in c["flying"]]
     for frame in range(first, last):
@@ -274,7 +274,7 @@ def finish(folder):
     ffmpeg = subprocess.Popen(
         ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{FILM_SIZE + half}x{FILM_SIZE}",
          "-r", str(FPS), "-i", "-", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", "libx264",
-         "-crf", "20", "-preset", "veryslow", "-refs", "4", "-level", "4.0", "-color_primaries", "bt709", "-color_trc", "bt709",
+         "-crf", "20", "-preset", "veryslow", "-refs", "4", "-level", "4.2", "-color_primaries", "bt709", "-color_trc", "bt709",
          "-colorspace", "bt709", "-movflags", "+faststart", os.path.join(assets, "open.mp4")], stdin=subprocess.PIPE)
     track = read_track()
     for frame in range(frames):

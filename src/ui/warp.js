@@ -10,6 +10,8 @@ export const WARP_SECONDS = MOUTH_TRACK.length / FRAMES_PER_SECOND;
 const BURST = 0.42;
 /** When the page starts to go in. */
 const LEAVES = 0.9;
+/** When there's none of it left. */
+const GONE = 2.3;
 /** The sheet's grid is fine enough to bend smoothly. */
 const [COLUMNS, ROWS] = [72, 128];
 const SPARKS = 320;
@@ -53,7 +55,7 @@ export function mouthAt(t) {
 
 const SHARED = `#version 300 es
 precision highp float;
-uniform vec2 uScreen,uMouth,uShake;uniform vec3 uFilm,uHole;uniform float uTime,uReach,uWide,uBlast,uDark;
+uniform vec2 uScreen,uMouth,uShake;uniform vec3 uFilm,uHole;uniform float uTime,uReach,uBlast,uDark;
 uniform sampler2D tFilm,tPage;uniform bool uHasPage;
 float ease(float a,float b,float x){return smoothstep(a,b,x);}
 vec4 clip(vec2 p,float z){p+=uShake;return vec4(p.x/uScreen.x*2.-1.,1.-p.y/uScreen.y*2.,z,1.);}`;
@@ -289,10 +291,13 @@ export function createWarp() {
     canvas.height = Math.round(height * scale);
   }
 
-  /** The way things are `t` seconds after the last tap. */
-  function draw(t, from, screen) {
+  /**
+   * The way things are some seconds after the last tap. The film's picture can be a moment older,
+   * and the page goes into the chest where that shows it.
+   */
+  function draw({ seconds: t, filmSeconds }, from, screen) {
     const film = filmPlace(t, from, screen);
-    const [across, down, half] = mouthAt(t);
+    const [across, down] = mouthAt(filmSeconds);
     const mouth = {
       x: film.x + (across - 0.5) * film.size,
       y: film.y + (down - 0.5) * film.size,
@@ -317,7 +322,6 @@ export function createWarp() {
       gl.uniform3f(program.at('uHole'), hole.x, hole.y, hole.size);
       gl.uniform1f(program.at('uTime'), t);
       gl.uniform1f(program.at('uReach'), reach);
-      gl.uniform1f(program.at('uWide'), half * film.size);
       gl.uniform1f(program.at('uBlast'), blast);
       gl.uniform1f(program.at('uDark'), smooth(0, 0.42, t));
       gl.uniform1f(program.at('uDots'), scale * (screen.height / 800));
@@ -329,7 +333,7 @@ export function createWarp() {
     gl.disable(gl.DEPTH_TEST);
     set(back);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    if (hasPage) {
+    if (hasPage && t < GONE) {
       gl.enable(gl.DEPTH_TEST);
       set(page);
       sheet.draw();
@@ -355,5 +359,13 @@ export function createWarp() {
     showFilm,
     fit,
     draw,
+    /** Draws one and waits for it. @returns {number} How many milliseconds it took. */
+    time(seconds, from, screen) {
+      const startedAt = performance.now();
+      draw({ seconds, filmSeconds: seconds }, from, screen);
+      // Asking for a dot back is what makes it wait.
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      return performance.now() - startedAt;
+    },
   };
 }

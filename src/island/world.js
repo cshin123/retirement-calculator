@@ -1196,29 +1196,46 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
   /**
    * Draws everything there is once, out of sight. The first time a graphics chip draws something
    * it stops to prepare, and it's better to wait for that before the way in than during it.
+   *
+   * @param {{rest?: () => Promise<void>}} [options] Waits a moment between things. The chip can't
+   *   move anything else on the page while it prepares, so this keeps the page moving.
    */
-  function warmUp() {
+  async function warmUp({ rest } = {}) {
     const changed = [];
+    const things = [];
+    const prepared = new Set();
     scene.traverse((thing) => {
       changed.push([thing, thing.visible, thing.frustumCulled]);
       thing.visible = true;
       thing.frustumCulled = false;
+      if (thing.material) things.push(thing);
     });
+    if (rest) {
+      for (const thing of things) thing.visible = false;
+      for (const thing of things) {
+        const materials = [thing.material].flat().filter((material) => !prepared.has(material));
+        if (materials.length === 0) continue;
+        for (const material of materials) prepared.add(material);
+        thing.visible = true;
+        drawMirror();
+        film.prepare(scene, camera);
+        thing.visible = false;
+        await rest();
+      }
+      for (const thing of things) thing.visible = true;
+    }
     renderer.shadowMap.needsUpdate = true;
     drawMirror();
-    {
-      const everything = {
-        glow: 1,
-        beams: 1,
-        from: beamsFrom,
-        spread: 1,
-        flash: 0,
-        edges: 0,
-        ...airNow(1),
-        focus: { far: 50, amount: 1 },
-      };
-      film.draw(scene, camera, everything);
-    }
+    film.draw(scene, camera, {
+      glow: 1,
+      beams: 1,
+      from: beamsFrom,
+      spread: 1,
+      flash: 0,
+      edges: 0,
+      ...airNow(1),
+      focus: { far: 50, amount: 1 },
+    });
     for (const [thing, visible, frustumCulled] of changed)
       Object.assign(thing, { visible, frustumCulled });
     shadowDirty = true;

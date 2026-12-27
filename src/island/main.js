@@ -879,12 +879,19 @@ const fontsReady = () =>
     }),
   ]);
 
+/** Hidden pages don't get frames, so this doesn't count on one. */
+const nextFrame = () =>
+  new Promise((resolve) => {
+    requestAnimationFrame(() => setTimeout(resolve));
+    setTimeout(resolve, 100);
+  });
+
 async function startDrawing() {
   layout();
   await fontsReady();
   world.setSigns(signs);
   world.step(0);
-  world.warmUp();
+  await world.warmUp({ rest: nextFrame });
   startEntrance();
   requestAnimationFrame((now) => {
     lastTick = now;

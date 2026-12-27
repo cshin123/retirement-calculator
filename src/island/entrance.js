@@ -57,11 +57,6 @@ export class Entrance {
     this.#storage = storage;
     this.#getTour = getTour;
     this.#onEnd = onEnd;
-    byId('enter').addEventListener('click', () => this.#openGate());
-    byId('enter-quietly').addEventListener('click', () => {
-      this.#player.turnOff();
-      this.#openGate();
-    });
     byId('skip-entrance').addEventListener('click', () => this.#skip());
     window.addEventListener('keydown', ({ key }) => {
       if (key === 'Escape') this.#skip();
@@ -85,16 +80,9 @@ export class Entrance {
     this.#film?.wait({ byChest });
     this.#player.waitAtGate();
     this.#show('gate');
-    // The tap to go in is also what lets the browser play music. Without that need, or for
-    // someone who just tapped "See it in 3D", the gate opens by itself.
-    const needsTap = await this.#player.needsTap();
-    if (this.#stage !== 'gate') return;
     const wait = byChest ? LIGHT_MS : 0;
-    if (needsTap) {
-      this.#timer = setTimeout(() => this.#offerToEnter(), wait);
-    } else {
-      this.#timer = setTimeout(() => this.#openGate(), wait + LOOK_AT_GATE_MS);
-    }
+    this.#timer = setTimeout(() => this.#openGate(), wait + LOOK_AT_GATE_MS);
+    if (await this.#player.needsTap()) this.#offerSound();
   }
 
   /** @param {object} [film] The gate, filmed, if it wasn't there at the start. */
@@ -137,9 +125,18 @@ export class Entrance {
     ];
   }
 
-  #offerToEnter() {
-    byId('enter-choices').hidden = false;
-    byId('enter').focus({ preventScroll: true });
+  /** The player starts the music at the first tap anywhere, so this only has to say so. */
+  #offerSound() {
+    if (!this.isPlaying) return;
+    const hint = byId('sound-hint');
+    hint.hidden = false;
+    window.addEventListener(
+      'pointerup',
+      () => {
+        hint.hidden = true;
+      },
+      { once: true },
+    );
   }
 
   #openGate() {
@@ -173,7 +170,7 @@ export class Entrance {
     classList.remove('welcoming');
     byId('tour-line').classList.remove('on');
     byId('entrance').hidden = stage === null;
-    byId('enter-choices').hidden = true;
+    if (stage === null) byId('sound-hint').hidden = true;
     byId('skip-entrance').hidden = stage !== 'flight';
     byId('ui').inert = stage !== null;
   }

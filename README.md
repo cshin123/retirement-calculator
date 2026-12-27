@@ -61,7 +61,7 @@ The treasure chest on the main page is modeled and filmed in Blender by the scri
 
 ```sh
 pip install bpy pillow scipy OpenEXR
-python art/chest/film.py open /tmp/chest 0 90   # the last tap, about an hour
+python art/chest/film.py open /tmp/chest 0 180  # the last tap, about two hours
 python art/chest/film.py taps /tmp/chest        # the first two
 python art/chest/film.py portal /tmp/chest      # the light it ends in
 python art/chest/film.py track /tmp/chest       # where the chest's mouth is in each frame
