@@ -1,0 +1,39 @@
+/* The light inside the chest, on both pages. It's a still that takes over from the end of the
+   chest's film, at the same size. The film ends flying forward, so this keeps growing
+   and turning as it slows down.
+   --light-age is how long it had been turning when the 3D page took over, so it carries on there.
+   It only turns and grows, which stays smooth while a page is busy. */
+.chest-end {
+  --light-age: 0ms;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 163.2vmax;
+  max-width: none;
+  height: 163.2vmax;
+  margin: -81.6vmax 0 0 -81.6vmax;
+  pointer-events: none;
+  animation:
+    light-slow 3.6s calc(-1 * var(--light-age)) cubic-bezier(0.16, 0.64, 0.3, 1) both,
+    light-drift 50s calc(-1 * var(--light-age)) linear infinite,
+    light-grow 3.6s calc(-1 * var(--light-age)) cubic-bezier(0.06, 0.6, 0.25, 1) both;
+  will-change: transform, rotate, scale;
+}
+
+@keyframes light-slow {
+  to {
+    rotate: 160deg;
+  }
+}
+
+@keyframes light-drift {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes light-grow {
+  to {
+    scale: 1.6;
+  }
+}

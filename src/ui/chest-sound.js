@@ -1,5 +1,6 @@
 /* The sounds of the treasure chest: a chime for each tap, and a hum that grows with its glow.
-   They're made in the browser, in the key the entrance starts in. */
+   The third tap has the sounds of the film that starts with it. They're made in the browser, in
+   the key the entrance starts in. */
 
 const TUNE_KEY = 'island-tune';
 /** Someone who taps once and reads on shouldn't have to listen to it forever. */
@@ -18,6 +19,9 @@ const CHIMES = [
   [D5, FS5, A5, D6],
   [D5, FS5, A5, B5, D6, FS6, A6],
 ];
+/** Seconds into the film: the lid flies open, the page is dragged in, and the light takes over. */
+const FILM = { burst: 0.4, pull: [0.6, 2.4], light: [1.6, 2.95] };
+const COINS = 22;
 /** A small glass bell: [how many times the note, how loud, seconds to fade]. */
 const BELL = [
   [1, 1, 0.55],
@@ -124,21 +128,79 @@ export function createChestSound(out) {
     click.start(at, 0, 0.05);
   }
 
-  /** Air rushing out as the lid opens. */
-  function rush(at) {
-    const level = gain(0, main);
-    level.connect(room);
-    const band = filter('bandpass', 300, level);
-    band.Q.value = 0.8;
-    band.frequency.setValueAtTime(300, at);
-    band.frequency.exponentialRampToValueAtTime(2_600, at + 0.9);
-    level.gain.setValueAtTime(0, at);
-    level.gain.linearRampToValueAtTime(0.3, at + 0.55);
-    level.gain.linearRampToValueAtTime(0, at + 1.3);
+  /** The lid flying open: a deep thump with air behind it. */
+  function burst(at) {
+    const body = gain(0, main);
+    body.gain.setValueAtTime(0, at);
+    body.gain.linearRampToValueAtTime(0.55, at + 0.012);
+    body.gain.setTargetAtTime(0, at + 0.05, 0.2);
+    const thump = wave('sine', 130, body, at, at + 1.4);
+    thump.frequency.exponentialRampToValueAtTime(38, at + 0.35);
+    const blast = gain(0, main);
+    blast.connect(room);
+    blast.gain.setValueAtTime(0.4, at);
+    blast.gain.setTargetAtTime(0, at + 0.02, 0.14);
+    const muffle = filter('lowpass', 3_200, blast);
+    muffle.frequency.setValueAtTime(3_200, at);
+    muffle.frequency.exponentialRampToValueAtTime(240, at + 0.7);
     const wind = out.createBufferSource();
     wind.buffer = air;
+    wind.connect(muffle);
+    wind.start(at, 0, 1);
+  }
+
+  /** Coins knocking together in the air, fewer and fewer. */
+  function coins(at) {
+    for (let i = 0; i < COINS; i++) {
+      const later = 1.7 * (i / COINS) ** 1.6 + Math.random() * 0.06;
+      const note = [D6, FS6, A6][i % 3] * (2 + Math.random() * 0.3);
+      bell(note, at + later, 0.035 * (1 - (0.7 * i) / COINS));
+    }
+  }
+
+  /** Air dragging the page in, which gets higher and louder until it's gone. */
+  function rush(from, to) {
+    const level = gain(0, main);
+    level.connect(room);
+    const band = filter('bandpass', 260, level);
+    band.Q.value = 0.9;
+    band.frequency.setValueAtTime(260, from);
+    band.frequency.exponentialRampToValueAtTime(3_400, to);
+    level.gain.setValueAtTime(0, from);
+    level.gain.linearRampToValueAtTime(0.75, from + (to - from) * 0.72);
+    level.gain.linearRampToValueAtTime(0, to + 0.25);
+    // Paper flaps as it bends.
+    const flap = wave('sine', 11, gain(0.16, level.gain), from, to);
+    flap.frequency.linearRampToValueAtTime(26, to);
+    const wind = out.createBufferSource();
+    wind.buffer = air;
+    wind.loop = true;
     wind.connect(band);
-    wind.start(at);
+    wind.start(from);
+    wind.stop(to + 0.3);
+  }
+
+  /** A chord that opens up as the view goes into the light. */
+  function light(from, to) {
+    const level = gain(0, main);
+    level.connect(room);
+    const open = filter('lowpass', 400, level);
+    open.frequency.setValueAtTime(400, from);
+    open.frequency.exponentialRampToValueAtTime(6_000, to);
+    level.gain.setValueAtTime(0, from);
+    level.gain.linearRampToValueAtTime(1.3, to - 0.25);
+    level.gain.linearRampToValueAtTime(0, to + 0.1);
+    for (const note of [...HUM, D5, A5]) {
+      const voice = wave('sawtooth', note * 0.5, gain(0.09, open), from, to + 0.2);
+      voice.frequency.exponentialRampToValueAtTime(note, to - 0.3);
+    }
+  }
+
+  function playFilm(at) {
+    burst(at + FILM.burst);
+    coins(at + FILM.burst + 0.08);
+    rush(...FILM.pull.map((seconds) => at + seconds));
+    light(...FILM.light.map((seconds) => at + seconds));
   }
 
   return {
@@ -149,11 +211,11 @@ export function createChestSound(out) {
       if (!isHumming) startHum(at);
       aura.gain.cancelScheduledValues(at);
       aura.gain.setTargetAtTime(level, at, 0.14);
-      aura.gain.setTargetAtTime(0, at + (isOpening ? 0.85 : HUM_SECONDS), isOpening ? 0.16 : 1.2);
+      aura.gain.setTargetAtTime(0, at + (isOpening ? 1.8 : HUM_SECONDS), isOpening ? 0.3 : 1.2);
       tone.frequency.setTargetAtTime(brightness, at, 0.2);
       knock(at, isOpening ? 0.55 : 0.45);
-      if (isOpening) rush(at + 0.08);
-      const [from, apart] = isOpening ? [0.16, 0.065] : [0.03, 0.075];
+      if (isOpening) playFilm(at);
+      const [from, apart] = isOpening ? [FILM.burst, 0.065] : [0.03, 0.075];
       CHIMES[count - 1].forEach((note, i) => bell(note, at + from + i * apart, 0.13));
     },
   };

@@ -4,8 +4,8 @@ import { ARRIVAL } from './arrival.js';
 const STORAGE_KEY = 'island-entered';
 /** Time to take in the gate when it opens by itself. */
 const LOOK_AT_GATE_MS = 1_900;
-/** Time for the page they came from to be pulled in first. */
-const PAGE_MS = 2_000;
+/** Time for the light they came through to open first. */
+const LIGHT_MS = 1_400;
 
 export function hasEntered(storage) {
   try {
@@ -57,11 +57,6 @@ export class Entrance {
     this.#storage = storage;
     this.#getTour = getTour;
     this.#onEnd = onEnd;
-    byId('enter').addEventListener('click', () => this.#openGate());
-    byId('enter-quietly').addEventListener('click', () => {
-      this.#player.turnOff();
-      this.#openGate();
-    });
     byId('skip-entrance').addEventListener('click', () => this.#skip());
     window.addEventListener('keydown', ({ key }) => {
       if (key === 'Escape') this.#skip();
@@ -72,29 +67,22 @@ export class Entrance {
     return this.#stage !== null;
   }
 
-  /** @param {HTMLImageElement} [page] A picture of the page they came from, to pull in. */
-  async start(page) {
+  /** @param {{byChest: boolean}} options Whether they came through the chest on the main page. */
+  async start({ byChest }) {
     // Tapping "See it in 3D" asks for the whole thing, gate and all.
-    if (!page && hasEntered(this.#storage)) {
+    if (!byChest && hasEntered(this.#storage)) {
       this.#world.arrive({ isShort: true });
       this.#player.stopFanfare();
       this.#show('flight');
       return;
     }
-    this.#world.arrive({ isShort: false, page, film: this.#film });
-    this.#film?.wait(page);
+    this.#world.arrive({ isShort: false, film: this.#film });
+    this.#film?.wait({ byChest });
     this.#player.waitAtGate();
     this.#show('gate');
-    // The tap to go in is also what lets the browser play music. Without that need, or for
-    // someone who just tapped "See it in 3D", the gate opens by itself.
-    const needsTap = await this.#player.needsTap();
-    if (this.#stage !== 'gate') return;
-    const wait = page ? PAGE_MS : 0;
-    if (needsTap) {
-      this.#timer = setTimeout(() => this.#offerToEnter(), wait);
-    } else {
-      this.#timer = setTimeout(() => this.#openGate(), wait + LOOK_AT_GATE_MS);
-    }
+    const wait = byChest ? LIGHT_MS : 0;
+    this.#timer = setTimeout(() => this.#openGate(), wait + LOOK_AT_GATE_MS);
+    if (await this.#player.needsTap()) this.#offerSound();
   }
 
   /** @param {object} [film] The gate, filmed, if it wasn't there at the start. */
@@ -137,9 +125,18 @@ export class Entrance {
     ];
   }
 
-  #offerToEnter() {
-    byId('enter-choices').hidden = false;
-    byId('enter').focus({ preventScroll: true });
+  /** The player starts the music at the first tap anywhere, so this only has to say so. */
+  #offerSound() {
+    if (!this.isPlaying) return;
+    const hint = byId('sound-hint');
+    hint.hidden = false;
+    window.addEventListener(
+      'pointerup',
+      () => {
+        hint.hidden = true;
+      },
+      { once: true },
+    );
   }
 
   #openGate() {
@@ -173,7 +170,7 @@ export class Entrance {
     classList.remove('welcoming');
     byId('tour-line').classList.remove('on');
     byId('entrance').hidden = stage === null;
-    byId('enter-choices').hidden = true;
+    if (stage === null) byId('sound-hint').hidden = true;
     byId('skip-entrance').hidden = stage !== 'flight';
     byId('ui').inert = stage !== null;
   }

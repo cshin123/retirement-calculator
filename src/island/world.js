@@ -36,7 +36,6 @@ import {
   flowerPaint,
   flowerShape,
 } from './nature.js';
-import { createSheet } from './sheet.js';
 import { blankSky, blendSky, C, SKIES } from './skies.js';
 import { createTerrain } from './terrain.js';
 
@@ -975,8 +974,6 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
   let gate = null;
   const film = createFilm(renderer, { isSmall: small, sky: shared });
   const beamsFrom = new T.Vector2();
-  const sheet = createSheet();
-  scene.add(sheet.mesh);
   function setGate(assets) {
     if (!assets || gate) return;
     gate = createGate(
@@ -1026,17 +1023,16 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
   /**
    * Puts the island under the sea, and the camera in front of the gate or just inside it.
    *
-   * @param {{isShort: boolean, page?: HTMLImageElement, film?: object}} options `page` is pulled
-   *   into the scene first. `film` plays over the way in until the light behind the doors.
+   * @param {{isShort: boolean, film?: object}} options `film` plays over the way in until the
+   *   light behind the doors.
    */
-  function startArrival({ isShort, page, film: gateFilm = null }) {
+  function startArrival({ isShort, film: gateFilm = null }) {
     arrival = 0;
     playing = gateFilm;
     timing = isShort ? SHORT_ARRIVAL : ARRIVAL;
     isGateWaiting = !isShort;
     waited = 0;
     wantsFireworks = !isShort && plan.shortAge === null;
-    if (page && !playing) sheet.show(page);
     morph = homePop = 1;
     finishMorph();
     sunkenBy = Math.max(40, morphTo.haveY + 14, morphTo.needY + 14);
@@ -1056,7 +1052,7 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     if (filmed !== null) {
       arrival = Math.max(arrival, filmed);
       arrivalPace = dt;
-    } else if (!isGateWaiting && !sheet.isShowing) {
+    } else if (!isGateWaiting) {
       // Frames come at uneven times, and following each one exactly would make the camera shiver.
       arrivalPace = mix(arrivalPace, dt, 0.12);
       arrival += arrivalPace;
@@ -1183,15 +1179,6 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     });
   }
 
-  function moveSheet(dt) {
-    if (!sheet.isShowing) return;
-    // Into the doors if they're there, or else out to the horizon.
-    if (gate?.group.visible && isGateWaiting) {
-      tmp.set(0, 9, 0).applyMatrix4(gate.group.matrixWorld).project(camera);
-    } else tmp.set(0, -0.12, 0);
-    sheet.move(dt, tmp, width / height);
-  }
-
   /** Shadows are drawn once, with the island in place, and then rise along with it. */
   function drawShadowsAtHome() {
     const { y } = isle.position,
@@ -1209,29 +1196,46 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
   /**
    * Draws everything there is once, out of sight. The first time a graphics chip draws something
    * it stops to prepare, and it's better to wait for that before the way in than during it.
+   *
+   * @param {{rest?: () => Promise<void>}} [options] Waits a moment between things. The chip can't
+   *   move anything else on the page while it prepares, so this keeps the page moving.
    */
-  function warmUp() {
+  async function warmUp({ rest } = {}) {
     const changed = [];
+    const things = [];
+    const prepared = new Set();
     scene.traverse((thing) => {
       changed.push([thing, thing.visible, thing.frustumCulled]);
       thing.visible = true;
       thing.frustumCulled = false;
+      if (thing.material) things.push(thing);
     });
+    if (rest) {
+      for (const thing of things) thing.visible = false;
+      for (const thing of things) {
+        const materials = [thing.material].flat().filter((material) => !prepared.has(material));
+        if (materials.length === 0) continue;
+        for (const material of materials) prepared.add(material);
+        thing.visible = true;
+        drawMirror();
+        film.prepare(scene, camera);
+        thing.visible = false;
+        await rest();
+      }
+      for (const thing of things) thing.visible = true;
+    }
     renderer.shadowMap.needsUpdate = true;
     drawMirror();
-    {
-      const everything = {
-        glow: 1,
-        beams: 1,
-        from: beamsFrom,
-        spread: 1,
-        flash: 0,
-        edges: 0,
-        ...airNow(1),
-        focus: { far: 50, amount: 1 },
-      };
-      film.draw(scene, camera, everything);
-    }
+    film.draw(scene, camera, {
+      glow: 1,
+      beams: 1,
+      from: beamsFrom,
+      spread: 1,
+      flash: 0,
+      edges: 0,
+      ...airNow(1),
+      focus: { far: 50, amount: 1 },
+    });
     for (const [thing, visible, frustumCulled] of changed)
       Object.assign(thing, { visible, frustumCulled });
     shadowDirty = true;
@@ -1647,13 +1651,12 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
       .set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1)
       .multiply(mirrorCamera.projectionMatrix)
       .multiply(mirrorCamera.matrixWorldInverse);
-    const isRaining = rain.visible,
-      hasSheet = sheet.mesh.visible;
+    const isRaining = rain.visible;
     // Too small to miss in a phone's reflection. Shadows are drawn along with it, and need them.
     const left = small && !renderer.shadowMap.needsUpdate ? tiny.filter((m) => m.visible) : [];
     for (const m of left) m.visible = false;
     const hasStars = stars.visible;
-    sea.visible = boat.wake.visible = rain.visible = sheet.mesh.visible = stars.visible = false;
+    sea.visible = boat.wake.visible = rain.visible = stars.visible = false;
     sky.position.copy(mirrorCamera.position);
     renderer.clippingPlanes = [cut];
     renderer.setRenderTarget(mirror);
@@ -1664,7 +1667,6 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     renderer.clippingPlanes = [];
     sea.visible = boat.wake.visible = true;
     rain.visible = isRaining;
-    sheet.mesh.visible = hasSheet;
     stars.visible = hasStars;
     for (const m of left) m.visible = true;
   }
@@ -1926,7 +1928,6 @@ export function createWorld(canvas, { still = false, small = false, photos }) {
     const e = camera.matrixWorld.elements,
       flat = Math.hypot(e[8], e[10]) || 1;
     seaUniforms.uFacing.value.set(-e[8] / flat, -e[10] / flat);
-    moveSheet(dt);
   }
 
   /**
