@@ -1,14 +1,19 @@
 import { gateFilmFor } from '../gate-films.js';
+import { ChestOpening } from './chest-opening.js';
 import { createChestPlayer } from './chest-sound.js';
 import { browserStorage, byId, prefersLessMotion } from './dom.js';
-import { drawPicture, leavePicture, prepareFonts, takePicture } from './picture.js';
+import { drawPicture, prepareFonts } from './picture.js';
 
-/** A slow phone gets the sunset instead of a wait. */
-const PICTURE_WAIT_MS = 1_400;
-/** How long the chest takes to open and fill the page with light. */
-const OPENING_MS = 1_250;
-/** How long a tap's glow takes to settle. */
-const GLOW_MS = 260;
+/** On a slow connection the sunset fills the page instead of a longer wait. */
+const LOAD_WAIT_MS = 2_500;
+/** Tells the 3D version to start inside the light. */
+const CAME_BY_CHEST = 'came-by-chest';
+
+/** The pictures of the first two taps, in rows on one sheet, after one of the chest at rest. */
+const TAPS_SHEET = new URL('../../assets/chest/taps.webp', import.meta.url).href;
+const TAP_FRAMES = 14;
+const TAP_FPS = 24;
+const [SHEET_ACROSS, SHEET_DOWN] = [6, 5];
 
 const WIPE = { duration: 620, easing: 'cubic-bezier(0.6, 0, 0.3, 1)', fill: 'forwards' };
 
@@ -46,8 +51,6 @@ function fillWithSunset(link, wipe) {
   const screen = { width: window.innerWidth, height: window.innerHeight };
   wipe.hidden = false;
   wipe.animate({ clipPath: growingCircle(center, screen) }, WIPE).finished.then(() => {
-    // One that came too late would show up after the sunset.
-    takePicture();
     window.location.assign(link.href);
   });
 }
@@ -56,14 +59,18 @@ const inTime = (work) =>
   Promise.race([
     work,
     new Promise((_, reject) => {
-      setTimeout(() => reject(new Error('Too slow')), PICTURE_WAIT_MS);
+      setTimeout(() => reject(new Error('Too slow')), LOAD_WAIT_MS);
     }),
   ]);
 
-const wait = (ms) =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
+/** The 3D version uses it up, so reloading it there starts the usual way. */
+function rememberTheChest() {
+  try {
+    window.sessionStorage.setItem(CAME_BY_CHEST, '1');
+  } catch {
+    // Storage is blocked, so the 3D version starts with its usual loading screen.
+  }
+}
 
 /** What the chest says after each tap. */
 export const HINTS = ['Tap 3 times', '2 more taps', '1 more tap!', 'Here we go'];
@@ -76,16 +83,18 @@ export const LOADED_AHEAD = [
   '../src/island/world.js',
   '../src/island/music.js',
   '../styles/island.css',
+  '../assets/chest/light.webp',
 ];
 
-const JOLT = [0, -5, 5, -3, 3, 0].map((turn) => ({ transform: `rotate(${turn}deg)` }));
-
-/** The treasure chest that opens the 3D version. Each tap makes it glow brighter. */
+/** The treasure chest that opens the 3D version. Each tap opens it a little more. */
 class Chest {
   #link = byId('open-3d');
   #hint = byId('chest-hint');
+  #shown = document.querySelector('.chest-shown');
   #taps = 0;
-  /** A picture of the page with the chest open, and what the page looked like for it. */
+  #sheet = null;
+  #frame = 0;
+  /** A picture of the page without the chest, and what the page looked like for it. */
   #picture = null;
 
   get taps() {
@@ -96,19 +105,63 @@ class Chest {
     return this.#taps === TAPS_TO_OPEN;
   }
 
+  /** The square that the chest's pictures fill, by its middle. */
+  get place() {
+    const box = this.#shown.getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2, size: this.#shown.offsetWidth };
+  }
+
+  /** Loads the pictures of the first two taps. */
+  prepare() {
+    if (this.#sheet) return;
+    this.#sheet = new Image();
+    this.#sheet.src = TAPS_SHEET;
+    this.#sheet.decode().catch(() => {});
+  }
+
   /** @param {number} taps */
   show(taps) {
     this.#taps = taps;
     this.#link.dataset.taps = taps;
     this.#hint.textContent = HINTS[taps];
+    if (taps > 0) return;
+    cancelAnimationFrame(this.#frame);
+    this.#shown.removeAttribute('style');
   }
 
-  tap() {
+  /** Resolves once the chest is still again. */
+  async tap() {
     this.show(this.#taps + 1);
     if (this.isOpen) return;
-    this.#link.querySelector('svg').animate(JOLT, { duration: 380, easing: 'ease-out' });
-    // Drawing it now, between taps, leaves nothing slow to do while the chest opens.
-    if (this.#taps === 1) wait(GLOW_MS).then(() => this.getPicture());
+    await this.#playTap(this.#taps);
+  }
+
+  #playTap(tap) {
+    this.prepare();
+    cancelAnimationFrame(this.#frame);
+    const startedAt = performance.now();
+    return new Promise((resolve) => {
+      const draw = () => {
+        const passed = Math.floor(((performance.now() - startedAt) / 1_000) * TAP_FPS);
+        const at = Math.min(TAP_FRAMES - 1, passed);
+        if (this.#sheet.complete && this.#sheet.naturalWidth) {
+          this.#showFrame(1 + (tap - 1) * TAP_FRAMES + at);
+        }
+        if (passed < TAP_FRAMES) this.#frame = requestAnimationFrame(draw);
+        else resolve();
+      };
+      draw();
+    });
+  }
+
+  #showFrame(index) {
+    const column = index % SHEET_ACROSS;
+    const row = Math.floor(index / SHEET_ACROSS);
+    Object.assign(this.#shown.style, {
+      backgroundImage: `url("${TAPS_SHEET}")`,
+      backgroundSize: `${SHEET_ACROSS * 100}% ${SHEET_DOWN * 100}%`,
+      backgroundPosition: `${(column / (SHEET_ACROSS - 1)) * 100}% ${(row / (SHEET_DOWN - 1)) * 100}%`,
+    });
   }
 
   /** Draws the picture, unless there's one that's still right. */
@@ -121,7 +174,9 @@ class Chest {
     ].join();
     if (this.#picture?.look !== look) {
       const picture = drawPicture((copy) => {
-        copy.querySelector('#open-3d').dataset.taps = TAPS_TO_OPEN;
+        // Lit as it is after two taps. The chest itself is in the film.
+        copy.querySelector('#open-3d').dataset.taps = TAPS_TO_OPEN - 1;
+        copy.querySelector('.chest-art').style.visibility = 'hidden';
         copy.querySelector('#chest-hint').textContent = HINTS[TAPS_TO_OPEN];
       });
       // Whoever needs it deals with it failing.
@@ -133,24 +188,55 @@ class Chest {
 }
 
 /**
- * Opens the 3D version from the chest, with a picture of this page that gets pulled into the
- * scene there. If the browser can't take one, it fills the screen with sunset instead, and the 3D
- * version starts on the same sunset.
+ * Opens the 3D version from the chest, which pulls this page in and ends inside its light. The 3D
+ * version starts in the same light. If the browser can't do that, sunset fills the screen instead,
+ * and the 3D version starts on the same sunset.
  */
 export function listenToOpen3d() {
   const link = byId('open-3d');
   const wipe = byId('wipe');
   const chest = new Chest();
+  const opening = new ChestOpening();
   const sound = createChestPlayer(browserStorage());
+
+  /** Doing the slow work between taps leaves nothing to wait for at the last one. */
+  function getReady() {
+    if (chest.taps !== 1) return;
+    chest.getPicture();
+    try {
+      opening.warmUp();
+    } catch {
+      // It fails again when it's needed, and that's dealt with there.
+    }
+  }
+
+  async function open() {
+    try {
+      await inTime(opening.load(chest.getPicture()));
+      if (!chest.isOpen) return;
+      sound.tap(chest.taps);
+      await opening.play(chest.place);
+      rememberTheChest();
+      window.location.assign(link.href);
+    } catch (error) {
+      console.warn(error);
+      opening.stop();
+      fillWithSunset(link, wipe);
+    }
+  }
+
   link.addEventListener(
     'pointerdown',
     () => {
       sound.prepare();
+      chest.prepare();
+      opening.prepare();
       prepareFonts();
       loadAhead(link.href);
     },
     { once: true },
   );
+  link.addEventListener('pointerenter', () => chest.prepare(), { once: true });
   link.addEventListener('focus', prepareFonts, { once: true });
   link.addEventListener('click', (event) => {
     if (opensElsewhere(event) || prefersLessMotion()) return;
@@ -158,22 +244,16 @@ export function listenToOpen3d() {
     if (chest.isOpen) return;
     // A key press or a screen reader opens it the first time.
     if (event.detail === 0) chest.show(TAPS_TO_OPEN);
-    else chest.tap();
-    sound.tap(chest.taps);
-    if (!chest.isOpen) return;
-    const opened = wait(OPENING_MS);
-    inTime(chest.getPicture())
-      .then((picture) => leavePicture(picture, middleOf(link.querySelector('svg'))))
-      .then(
-        () => opened.then(() => window.location.assign(link.href)),
-        () => opened.then(() => fillWithSunset(link, wipe)),
-      );
+    else chest.tap().then(getReady);
+    if (chest.isOpen) open();
+    else sound.tap(chest.taps);
   });
   window.addEventListener('pagehide', () => sound.close());
-  // Coming back with the Back button shows the page as it was left, sunset and all.
+  // Coming back with the Back button shows the page as it was left, chest and all.
   window.addEventListener('pageshow', () => {
     for (const animation of wipe.getAnimations()) animation.cancel();
     wipe.hidden = true;
+    opening.stop();
     chest.show(0);
   });
 }

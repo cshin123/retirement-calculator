@@ -4,8 +4,8 @@ import { ARRIVAL } from './arrival.js';
 const STORAGE_KEY = 'island-entered';
 /** Time to take in the gate when it opens by itself. */
 const LOOK_AT_GATE_MS = 1_900;
-/** Time for the page they came from to be pulled in first. */
-const PAGE_MS = 2_000;
+/** Time for the light they came through to open first. */
+const LIGHT_MS = 1_400;
 
 export function hasEntered(storage) {
   try {
@@ -72,24 +72,24 @@ export class Entrance {
     return this.#stage !== null;
   }
 
-  /** @param {HTMLImageElement} [page] A picture of the page they came from, to pull in. */
-  async start(page) {
+  /** @param {{byChest: boolean}} options Whether they came through the chest on the main page. */
+  async start({ byChest }) {
     // Tapping "See it in 3D" asks for the whole thing, gate and all.
-    if (!page && hasEntered(this.#storage)) {
+    if (!byChest && hasEntered(this.#storage)) {
       this.#world.arrive({ isShort: true });
       this.#player.stopFanfare();
       this.#show('flight');
       return;
     }
-    this.#world.arrive({ isShort: false, page, film: this.#film });
-    this.#film?.wait(page);
+    this.#world.arrive({ isShort: false, film: this.#film });
+    this.#film?.wait({ byChest });
     this.#player.waitAtGate();
     this.#show('gate');
     // The tap to go in is also what lets the browser play music. Without that need, or for
     // someone who just tapped "See it in 3D", the gate opens by itself.
     const needsTap = await this.#player.needsTap();
     if (this.#stage !== 'gate') return;
-    const wait = page ? PAGE_MS : 0;
+    const wait = byChest ? LIGHT_MS : 0;
     if (needsTap) {
       this.#timer = setTimeout(() => this.#offerToEnter(), wait);
     } else {

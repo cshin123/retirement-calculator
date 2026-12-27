@@ -5,7 +5,6 @@ import { findNotices } from '../notices.js';
 import { Store } from '../store.js';
 import { waysToAdjust, waysToRetireSooner } from '../suggestions.js';
 import { browserStorage, byId, prefersLessMotion } from '../ui/dom.js';
-import { takePicture } from '../ui/picture.js';
 import {
   compareInWords,
   earliestText,
@@ -843,7 +842,7 @@ function startIsland() {
 }
 
 /** People who asked for less motion go straight to the island. */
-function startEntrance(page) {
+function startEntrance() {
   if (isStill) return;
   entrance = new Entrance({
     world,
@@ -868,21 +867,7 @@ function startEntrance(page) {
     setStorm(null);
     entrance.replay(gateFilm);
   });
-  entrance.start(page);
-}
-
-/** The picture of the main page that "See it in 3D" leaves, if that's how they got here. */
-async function cameFromPage() {
-  const picture = takePicture();
-  if (!picture) return undefined;
-  const image = new Image();
-  image.src = picture;
-  try {
-    await image.decode();
-    return image;
-  } catch {
-    return undefined;
-  }
+  entrance.start({ byChest: cameByChest() });
 }
 
 /** Fonts change the signs, so it's best to have them first, but not to wait long. */
@@ -896,11 +881,11 @@ const fontsReady = () =>
 
 async function startDrawing() {
   layout();
-  const [page] = await Promise.all([cameFromPage(), fontsReady()]);
+  await fontsReady();
   world.setSigns(signs);
   world.step(0);
   world.warmUp();
-  startEntrance(page);
+  startEntrance();
   requestAnimationFrame((now) => {
     lastTick = now;
     tick(now);
