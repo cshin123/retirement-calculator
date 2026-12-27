@@ -1152,25 +1152,22 @@ a {
   margin-top: 12px;
   font-size: clamp(17px, 4.4vw, 22px);
 }
-#enter-choices {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
+/* Browsers can hold the music back until a tap. The way in doesn't wait for it. */
+#sound-hint {
+  position: absolute;
+  left: 16px;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  min-height: 44px;
+  margin: 0;
+  padding: 0 18px;
+  border-radius: 99px;
+  background: #0d383fb3;
+  line-height: 44px;
+  text-shadow: none;
   animation: title-in 0.8s both;
 }
-/* Foam can drift behind this one. */
-#enter-quietly {
-  text-shadow:
-    0 0 3px #05101c,
-    0 0 12px #05101c;
-}
-#enter {
-  min-height: 60px;
-  padding: 0 34px;
-  font-size: 20px;
-  box-shadow: 0 0 0 0 #ffc566aa;
-  animation: beckon 2.2s infinite;
+#sound-hint[hidden] {
+  display: none;
 }
 #skip-entrance {
   position: absolute;
@@ -1190,12 +1187,6 @@ a {
     opacity: 0;
     translate: 0 18px;
     scale: 0.96;
-  }
-}
-@keyframes beckon {
-  70%,
-  100% {
-    box-shadow: 0 0 0 22px #ffc56600;
   }
 }
 
@@ -1248,32 +1239,21 @@ a {
   opacity: 1;
   translate: 0;
 }
-/* Coming from the main page, a picture of it stays up until the island is ready. */
+/* Coming from the main page, the light inside the chest keeps turning until the island is ready.
+   It turns on from where it was on the main page. See light.css. */
+@property --hole {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+.from-page {
+  background: #e08c30;
+}
 .from-page #loading {
   overflow: hidden;
-  background: var(--page) 0 0/100% 100%;
+  background: radial-gradient(#fff3cf, #f3a23d 22vmax, #b4560f 60vmax);
   place-content: end center;
   padding-bottom: 9vh;
-}
-/* Rings of light from the chest. They only move and fade, which keeps going while the page is
-   busy building the island. */
-.from-page #loading::before,
-.from-page #loading::after {
-  content: '';
-  position: absolute;
-  top: var(--light-y, 58%);
-  left: var(--light-x, 50%);
-  width: 300px;
-  height: 300px;
-  margin: -150px 0 0 -150px;
-  border-radius: 50%;
-  background: radial-gradient(#fff3c400 34%, #fff8e0d9 54%, #ffc861a6 61%, #ffb04a00 70%);
-  opacity: 0;
-  animation: ring 2s linear infinite;
-  will-change: transform, opacity;
-}
-.from-page #loading::after {
-  animation-delay: 1s;
 }
 .from-page #loading-text {
   position: relative;
@@ -1281,25 +1261,35 @@ a {
   border-radius: 99px;
   background: #0d383f;
   color: #fff3e4;
+  animation: light-text 0.5s 0.6s both;
 }
+/* The light opens from its middle, and the gate is behind it. */
 .from-page #loading.done {
-  transition: none;
+  visibility: hidden;
+  opacity: 1;
+  transition: visibility 0s 1.5s;
+  mask: radial-gradient(circle, #0000 var(--hole), #000 calc(var(--hole) * 1.5));
+  animation: light-open 1.5s cubic-bezier(0.6, 0, 0.7, 0.6) both;
 }
-@keyframes ring {
-  0% {
+.from-page #loading.done #loading-text {
+  opacity: 0;
+  animation: none;
+}
+@keyframes light-text {
+  from {
     opacity: 0;
-    transform: scale(0.2);
   }
-  15% {
-    opacity: 0.9;
+}
+@keyframes light-open {
+  from {
+    --hole: 0px;
   }
-  100% {
-    opacity: 0;
-    transform: scale(5.5);
+  to {
+    --hole: 75vmax;
   }
 }
 
-/* Lets the page finish going through the gate first. */
+/* Lets the light open first. */
 .from-page .at-gate #entrance-title {
-  animation-delay: 1.7s;
+  animation-delay: 1.1s;
 }

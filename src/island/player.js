@@ -52,7 +52,7 @@ export function saveTune(storage, id) {
  * sound is worked out on the device, so there's nothing to download.
  *
  * @param {Storage|undefined} storage
- * @returns {{setStorm: (isOn: boolean) => void, needsTap: () => Promise<boolean>, turnOff: () => void, say: (id: string) => void, stopTalking: () => void, waitAtGate: () => void, playFanfare: (leadIn: number) => void, stopFanfare: () => void}}
+ * @returns {{setStorm: (isOn: boolean) => void, needsTap: () => Promise<boolean>, say: (id: string) => void, stopTalking: () => void, waitAtGate: () => void, playFanfare: (leadIn: number) => void, stopFanfare: () => void}}
  *   `needsTap` tells whether the browser is holding the music back until a tap.
  */
 export function createPlayer(storage) {
@@ -70,7 +70,6 @@ export function createPlayer(storage) {
     return {
       setStorm() {},
       needsTap: async () => false,
-      turnOff() {},
       say() {},
       stopTalking() {},
       waitAtGate() {},
@@ -119,7 +118,7 @@ export function createPlayer(storage) {
       if (id && !music) tuneUp(id);
       if (id) speaker.resume();
       if (id) hasBegun = true;
-      // The tap that opens the gate can also be the one that allows sound, a moment later.
+      // The tap that allows sound can come while the gate opens.
       const leadIn = (fanfareDue - performance.now()) / 1_000;
       const isFanfareNext = Boolean(id) && leadIn > 0.3;
       if (isFanfareNext) music.waitAtGate();
@@ -204,11 +203,6 @@ export function createPlayer(storage) {
         setTimeout(resolve, ALLOWED_WITHIN_MS);
       });
       return !hasBegun;
-    },
-    turnOff() {
-      isOff = true;
-      saveTune(storage, '');
-      play('');
     },
     /** Plays one of the narrator's lines, if the music is on. */
     say(id) {

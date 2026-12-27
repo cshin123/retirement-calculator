@@ -1,8 +1,6 @@
-import * as T from '../../vendor/three-0.160.0/three.module.min.js';
 import { ARRIVAL } from './arrival.js';
 import { gateFilmFor } from '../gate-films.js';
 import { smooth } from './math.js';
-import { createSheet } from './sheet.js';
 
 /* The way in up to the light behind the doors is the same for everyone, so it's played as a film.
    That looks better than a phone could draw it, and leaves the phone free to get the island ready.
@@ -15,6 +13,11 @@ const LOAD_WAIT_MS = 12_000;
 /** The last of the film is all light, which then clears to show the island. */
 const [, , CLEARS_FROM, CLEARED_BY] = ARRIVAL.throughLight;
 const JOIN_MS = 350;
+/** Coming out of the light, the view settles in front of the gate. */
+const COME_OUT = {
+  frames: [{ transform: 'scale(1.18)' }, { transform: 'none' }],
+  timing: { duration: 2_600, easing: 'cubic-bezier(0.15, 0.6, 0.2, 1)' },
+};
 /** If the film stops for this long, the island goes on without it. */
 const STALLED_MS = 1_200;
 
@@ -73,35 +76,6 @@ export async function loadGateFilm() {
   }
 }
 
-/** Pulls a picture of the page they came from into the doors, over the film. */
-function pullPageIn(page, box) {
-  const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
-  const { innerWidth: width, innerHeight: height } = window;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-  renderer.setSize(width, height);
-  const scene = new T.Scene();
-  const camera = new T.Camera();
-  const sheet = createSheet();
-  const doors = new T.Vector2(0, 0);
-  scene.add(sheet.mesh);
-  sheet.show(page);
-  box.append(renderer.domElement);
-  let last = performance.now();
-  const draw = (now) => {
-    sheet.move(Math.min(0.06, Math.max(0, now - last) / 1_000), doors, width / height);
-    last = now;
-    if (sheet.isShowing && !box.hidden) {
-      renderer.render(scene, camera);
-      requestAnimationFrame(draw);
-      return;
-    }
-    renderer.domElement.remove();
-    renderer.dispose();
-    renderer.forceContextLoss();
-  };
-  draw(last);
-}
-
 function createGateFilm(waiting, opening) {
   const box = document.createElement('div');
   box.id = 'gate-film';
@@ -139,15 +113,15 @@ function createGateFilm(waiting, opening) {
     get isCovering() {
       return !box.hidden && !isClearing;
     },
-    /** Shows the gate, waiting. @param {HTMLImageElement} [page] is pulled into it first. */
-    wait(page) {
+    /** Shows the gate, waiting. @param {{byChest?: boolean}} [options] */
+    wait({ byChest = false } = {}) {
       stop();
       box.style.opacity = 1;
       opening.style.opacity = 0;
       opening.currentTime = 0;
       box.hidden = false;
       play(waiting);
-      if (page) pullPageIn(page, box);
+      if (byChest) waiting.animate(COME_OUT.frames, COME_OUT.timing);
     },
     open() {
       startedAt = movedAt = performance.now();

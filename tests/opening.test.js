@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 import { saveTune } from '../src/island/player.js';
 import { isSoundOff } from '../src/ui/chest-sound.js';
 import { fontsWithin } from '../src/ui/picture.js';
+import { filmPlace, mouthAt, WARP_SECONDS } from '../src/ui/warp.js';
 import { growingCircle, HINTS } from '../src/ui/wipe.js';
 import { memoryStorage } from './support/household.js';
 
@@ -109,5 +110,28 @@ describe('growingCircle', () => {
     const [from, to] = growingCircle({ x: 100, y: 200 }, { width: 400, height: 600 });
     assert.equal(from, 'circle(0px at 100px 200px)');
     assert.equal(to, 'circle(500px at 100px 200px)');
+  });
+});
+
+describe('the chest film', () => {
+  const chest = { x: 60, y: 170, size: 178 };
+  const screens = [
+    { width: 360, height: 740 },
+    { width: 1440, height: 800 },
+  ];
+
+  it('starts on the chest and ends over the whole screen', () => {
+    for (const screen of screens) {
+      assert.deepEqual(filmPlace(0, chest, screen), chest);
+      const { x, y, size } = filmPlace(WARP_SECONDS, chest, screen);
+      assert.deepEqual([x, y], [screen.width / 2, screen.height / 2]);
+      assert.ok(size >= Math.max(screen.width, screen.height));
+    }
+  });
+
+  it('ends inside the light, with its middle in the middle', () => {
+    const [across, down, half] = mouthAt(WARP_SECONDS);
+    assert.ok(Math.abs(across - 0.5) < 0.02 && Math.abs(down - 0.5) < 0.02);
+    assert.ok(half > 0.45);
   });
 });

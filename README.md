@@ -18,7 +18,7 @@ How soon can you retire, and will the money last? This calculator for U.S. house
 - Compares keeping the house, buying smaller, and selling to rent, including the tax on the sale.
 - Shows four quick tips on a first visit, and again from "How to use this".
 - Works out what would get you there sooner: spending less, saving more, part-time work, or selling.
-- Draws the same plan as a 3D island you can turn, zoom and walk along. Its mountain is your savings at each age, and storms show what could go wrong. Three taps on the treasure chest on the main page open it, with a chime for each. The page you came from gets pulled through a gate in the sea, where the doors swing open on a sunrise. A fanfare plays while the island rises, the camera goes once around it with a close look at the sights, and a narrator welcomes you and says what each one means. The sound follows the music setting, and Skip goes straight to the controls. A full screen button puts everything away but the island.
+- Draws the same plan as a 3D island you can turn, zoom and walk along. Its mountain is your savings at each age, and storms show what could go wrong. Three taps open the treasure chest on the main page. The last one bends the whole page and drags it into the chest, and you follow it through the light to a gate in the sea, where the doors swing open on a sunrise. A fanfare plays while the island rises, the camera goes once around it with a close look at the sights, and a narrator welcomes you and says what each one means. The sound follows the music setting, and Skip goes straight to the controls. A full screen button puts everything away but the island.
 - Works for any adult age, single or married, with or without a house, a 401(k) or a Roth.
 
 The numbers that show at first are made up. What you type is saved only in your own browser. The pages have no analytics, and the only outside request they make is for fonts from Google Fonts.
@@ -58,6 +58,17 @@ python art/gate/export.py /tmp/gate assets/gate
 ```
 
 Visitors see the gate as a film, up to the light behind the doors, where the island takes over. It's the same for everyone and looks better than a phone could draw it. Film it again after changing the gate, which takes about an hour and needs Playwright and ffmpeg: `node art/gate/film.cjs`. Where a film can't play, the page draws the gate itself.
+
+The treasure chest on the main page is modeled and filmed in Blender by the scripts in `art/chest/`. The film keeps how solid the chest is beside its color, so the page can be bent around it as it plays. That part is drawn in `src/ui/warp.js`. To change the chest, with ffmpeg installed:
+
+```sh
+pip install bpy pillow scipy OpenEXR
+python art/chest/film.py open /tmp/chest 0 180  # the last tap, about two hours
+python art/chest/film.py taps /tmp/chest        # the first two
+python art/chest/film.py portal /tmp/chest      # the light it ends in
+python art/chest/film.py track /tmp/chest       # where the chest's mouth is in each frame
+python art/chest/film.py finish /tmp/chest      # makes assets/chest
+```
 
 ## Tests
 
@@ -101,6 +112,7 @@ node scripts/verify-live.js https://cshin123.github.io/retirement-calculator/ ma
 | `3d/index.html`                                   | The 3D page's markup                                                                        |
 | `art/island/`                                     | Scripts that make the clouds, far mountains, rock, foam, trees and houses                   |
 | `art/gate/`                                       | Python and Blender scripts that make the pictures and shapes in `assets/gate/`              |
+| `art/chest/`                                      | Blender scripts that make the treasure chest and the film of it opening                     |
 | `vendor/`                                         | three.js, unchanged                                                                         |
 | `scripts/`                                        | Building the site, and checking the live copy                                               |
 | `e2e/`                                            | Browser tests                                                                               |

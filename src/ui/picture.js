@@ -1,10 +1,8 @@
-/* Takes a picture of the page as it looks now, so the 3D version can pull it into the scene.
+/* Takes a picture of the page as it looks now, so the chest can pull it in.
    Browsers can draw an SVG image that holds a page, as long as it brings its own styles and
    fonts along. */
 
-const STORAGE_KEY = 'page-picture';
-const LIGHT_KEY = 'page-light';
-const MAX_SCALE = 1.5;
+const MAX_SCALE = 2;
 const LATIN = /U\+0000-00FF/i;
 
 /** Fonts for an image can't come from the network, so they go inside the styles. */
@@ -91,7 +89,7 @@ function pageAsSvg(fontStyles, { width, height }, change) {
  * Throws if the browser can't.
  *
  * @param {(copy: HTMLElement) => void} change
- * @returns {Promise<string>} An address to pass to `leavePicture`.
+ * @returns {Promise<HTMLCanvasElement>}
  */
 export async function drawPicture(change) {
   const size = { width: window.innerWidth, height: window.innerHeight };
@@ -104,32 +102,5 @@ export async function drawPicture(change) {
   canvas.width = Math.round(size.width * scale);
   canvas.height = Math.round(size.height * scale);
   canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-  // Unlike toDataURL, this packs the picture without holding up the page.
-  const blob = await new Promise((resolve) => {
-    canvas.toBlob(resolve, 'image/jpeg', 0.86);
-  });
-  return readAsDataUrl(blob);
-}
-
-/**
- * Leaves the picture for the 3D version. Throws if there's no room.
- *
- * @param {string} picture
- * @param {{x: number, y: number}} light Where the chest is, so light keeps coming from it while
- *   the 3D version loads.
- */
-export function leavePicture(picture, { x, y }) {
-  window.sessionStorage.setItem(LIGHT_KEY, `${Math.round(x)} ${Math.round(y)}`);
-  window.sessionStorage.setItem(STORAGE_KEY, picture);
-}
-
-/** The picture that was left, if there is one. It's used once. */
-export function takePicture() {
-  try {
-    const picture = window.sessionStorage.getItem(STORAGE_KEY);
-    window.sessionStorage.removeItem(STORAGE_KEY);
-    return picture;
-  } catch {
-    return null;
-  }
+  return canvas;
 }
