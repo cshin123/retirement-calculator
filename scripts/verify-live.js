@@ -1,77 +1,76 @@
 /**
- * Checks that the live site is, byte for byte, what the pipeline built.
+ * Checks that the live site is, byte for byte, what a manifest says.
  *
- *   node scripts/verify-live.js https://example.github.io/site/ manifest.sha256 [commit]
+ *   node scripts/verify-live.js https://example.github.io/site/ manifest.sha256 [--wait]
  *
- * Saves the live site's manifest to the path given, so its signature can be checked next. With a
- * commit, it first waits for that release to appear, as a deploy takes a while to spread.
+ * Check the manifest's signature first, because this trusts it. With --wait, it gives a new
+ * release a few minutes to spread.
  */
 import { createHash } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 
 const WAIT_MS = 5 * 60_000;
 const RETRY_MS = 10_000;
 const AT_ONCE = 8;
 
-const [address, manifestPath, commit] = process.argv.slice(2);
+const [address, manifestPath, wait] = process.argv.slice(2);
 if (!address || !manifestPath) {
-  console.error('Usage: node scripts/verify-live.js <site address> <manifest path> [commit]');
+  console.error('Usage: node scripts/verify-live.js <site address> <manifest> [--wait]');
   process.exit(2);
 }
 const base = address.endsWith('/') ? address : `${address}/`;
 
-async function download(file) {
+const sha256 = (data) => createHash('sha256').update(data).digest('hex');
+
+const manifest = await readFile(manifestPath, 'utf8');
+const entries = manifest
+  .trimEnd()
+  .split('\n')
+  .map((line) => {
+    const match = /^([0-9a-f]{64}) {2}(.+)$/.exec(line);
+    if (!match) throw new Error(`Not a manifest line: ${line}`);
+    return { expected: match[1], file: match[2] };
+  });
+
+/** @returns {Promise<string|null>} What's wrong with the live copy, if anything. */
+async function problemWith({ file, expected }) {
   const url = new URL(file, base);
   // Skips copies of the last release that are still in a cache.
   url.searchParams.set('check', Date.now());
-  const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
-  if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);
-  return Buffer.from(await response.arrayBuffer());
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+    if (!response.ok) return `${file}: HTTP ${response.status}`;
+    const actual = sha256(Buffer.from(await response.arrayBuffer()));
+    return actual === expected ? null : `${file}: not what the manifest says`;
+  } catch (error) {
+    return `${file}: ${error.message}`;
+  }
 }
 
-async function problemsWithRelease() {
-  if (commit) {
-    const live = JSON.parse(await download('release.json')).commit;
-    if (live !== commit) return [`The live site is ${live}, not ${commit}`];
-  }
-  const manifest = await download('manifest.sha256');
-  await writeFile(manifestPath, manifest);
-  const entries = manifest
-    .toString()
-    .trimEnd()
-    .split('\n')
-    .map((line) => /^([0-9a-f]{64}) {2}(.+)$/.exec(line));
-  if (entries.includes(null)) return ['The manifest is malformed'];
+async function findProblems() {
+  // If this differs, a different release is live, and every file would only say so again.
+  const release = await problemWith({ file: 'manifest.sha256', expected: sha256(manifest) });
+  if (release) return [release];
 
   const problems = [];
-  const check = async ([, expected, file]) => {
-    try {
-      const actual = createHash('sha256')
-        .update(await download(file))
-        .digest('hex');
-      if (actual !== expected) problems.push(`${file}: changed since it was built`);
-    } catch (error) {
-      problems.push(error.message);
-    }
-  };
   const queue = entries.values();
   await Promise.all(
     Array.from({ length: AT_ONCE }, async () => {
-      for (const entry of queue) await check(entry);
+      for (const entry of queue) problems.push(await problemWith(entry));
     }),
   );
-  if (!problems.length) console.log(`All ${entries.length} live files match the manifest.`);
-  return problems;
+  return problems.filter(Boolean);
 }
 
-const deadline = Date.now() + (commit ? WAIT_MS : 0);
-for (;;) {
-  const problems = await problemsWithRelease().catch((error) => [error.message]);
-  if (!problems.length) break;
-  if (Date.now() + RETRY_MS > deadline) {
-    console.error(problems.join('\n'));
-    process.exit(1);
-  }
+const deadline = Date.now() + (wait === '--wait' ? WAIT_MS : 0);
+let problems = await findProblems();
+while (problems.length && Date.now() + RETRY_MS < deadline) {
   console.log(`Not there yet (${problems[0]}). Trying again.`);
   await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+  problems = await findProblems();
 }
+if (problems.length) {
+  console.error(problems.join('\n'));
+  process.exit(1);
+}
+console.log(`All ${entries.length} live files match the manifest.`);

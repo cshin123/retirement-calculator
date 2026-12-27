@@ -55,7 +55,7 @@ describe('the built site', () => {
   });
 
   const verify = () =>
-    run(process.execPath, [script('verify-live.js'), address, join(folder, 'm')]);
+    run(process.execPath, [script('verify-live.js'), address, join(site, 'manifest.sha256')]);
 
   it('holds only what visitors need', async () => {
     const manifest = await readFile(join(site, 'manifest.sha256'), 'utf8');
@@ -81,7 +81,7 @@ describe('the built site', () => {
     const page = join(site, 'index.html');
     const original = await readFile(page);
     await writeFile(page, `${original}<script src="https://evil.example"></script>`);
-    await assert.rejects(verify(), /index\.html: changed since it was built/);
+    await assert.rejects(verify(), /index\.html: not what the manifest says/);
     await writeFile(page, original);
   });
 });

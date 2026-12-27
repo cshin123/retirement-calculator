@@ -79,11 +79,12 @@ npm run test:browser     # use the built site in real browsers
 
 Every pull request goes through the tests above, plus scans for leaked secrets, insecure code, risky dependencies and unsafe workflows. On `main`, the exact files that were tested are signed, deployed, then downloaded again from the live site and compared. [How the pipeline works](docs/pipeline.md) covers the design, what it protects against and what it doesn't.
 
-You can check the live site yourself with the [GitHub CLI](https://cli.github.com). The first line checks every file against the site's manifest, and the second checks that this repository's pipeline signed it:
+You can check the live site yourself with the [GitHub CLI](https://cli.github.com). This downloads the list of files, checks that this repository's pipeline signed it, then compares every live file with it:
 
 ```sh
-node scripts/verify-live.js https://cshin123.github.io/retirement-calculator/ manifest.sha256
+curl -O https://cshin123.github.io/retirement-calculator/manifest.sha256
 gh attestation verify manifest.sha256 --repo cshin123/retirement-calculator
+node scripts/verify-live.js https://cshin123.github.io/retirement-calculator/ manifest.sha256
 ```
 
 ## How the code is laid out

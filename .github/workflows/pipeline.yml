@@ -303,17 +303,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Compare every live file with the manifest
+      - name: Get the manifest of what was just deployed
+        if: needs.deploy.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: github-pages
+      - name: Or, with no deploy, of what the site says it is
+        if: needs.deploy.result != 'success'
         env:
           ADDRESS: ${{ needs.pages.outputs.address }}
-          COMMIT: ${{ needs.deploy.result == 'success' && github.sha || '' }}
-        run: node scripts/verify-live.js "$ADDRESS" live-manifest.sha256 "$COMMIT"
+        run: curl --fail --silent --show-error --output manifest.sha256 "${ADDRESS%/}/manifest.sha256"
       - name: Check the manifest's signature
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh attestation verify live-manifest.sha256 \
+          if [ -f artifact.tar ]; then tar -xf artifact.tar ./manifest.sha256; fi
+          gh attestation verify manifest.sha256 \
             --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/pipeline.yml" \
             --source-ref refs/heads/main \
             --deny-self-hosted-runners
+      - name: Compare every live file with it
+        env:
+          ADDRESS: ${{ needs.pages.outputs.address }}
+        run: node scripts/verify-live.js "$ADDRESS" manifest.sha256 --wait
