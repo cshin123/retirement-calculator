@@ -110,23 +110,11 @@ jobs:
         with:
           category: /language:${{ matrix.language }}
 
+  # Known holes in npm packages. On a pull request it only runs if the packages changed, so that
+  # news about a development tool can't block an urgent fix to the site.
   dependencies:
-    name: New dependencies
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-        with:
-          fail-on-severity: moderate
-
-  # Known holes in packages already here. Weekly only, so that news about a development tool
-  # can't block an urgent fix to the site.
-  audit:
-    name: Weekly audit
-    if: github.event_name == 'schedule'
+    name: Dependencies
+    if: github.event_name == 'pull_request' || github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -134,8 +122,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2 # The commit before a pull request's merge is the branch it's going to.
           persist-credentials: false
-      - run: npm audit --audit-level=moderate
+      - run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
+            git diff --quiet HEAD^1 HEAD -- package-lock.json; then
+            echo 'No packages changed.'
+          else
+            npm audit --audit-level=moderate
+          fi
 
   # Runs no third-party packages, so nothing from npm can touch what gets deployed.
   build:
@@ -192,7 +187,7 @@ jobs:
   gate:
     name: Gate
     if: always()
-    needs: [test, reference, scan, codeql, dependencies, audit, build, browser]
+    needs: [test, reference, scan, codeql, dependencies, build, browser]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -200,8 +195,8 @@ jobs:
       - name: Every check passed
         env:
           RESULTS: ${{ toJSON(needs) }}
-          # These two run only for some events. Anything else that is skipped is a failure.
-          MAY_SKIP: '["dependencies", "audit"]'
+          # Runs only for some events. Anything else that is skipped is a failure.
+          MAY_SKIP: '["dependencies"]'
         run: |
           jq -r 'to_entries[] | "\(.value.result)\t\(.key)"' <<< "$RESULTS"
           jq -e --argjson may_skip "$MAY_SKIP" '

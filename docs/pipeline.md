@@ -9,7 +9,7 @@ flowchart LR
     reference[Second model agrees]
     scan[Secrets and workflow scan]
     codeql[CodeQL]
-    deps[New dependencies]
+    deps[Dependencies]
     build[Build once] --> browser[Browser tests]
   end
   every --> gate{Gate}
@@ -20,19 +20,19 @@ A static site has no server to break into. What's left to attack is the path fro
 
 ## What it protects against
 
-| What could go wrong                                 | What stops it                                                                                                                                                               |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A change makes the math wrong                       | Unit tests cover every line of `src/engine/`, and a second model written separately in Python has to agree on 180 plans                                                     |
-| A page starts sending data somewhere                | Browser tests fail on any request that isn't to the site itself or Google Fonts                                                                                             |
-| Insecure code                                       | CodeQL, with its extended security rules, on the JavaScript, the Python and the workflows                                                                                   |
-| A secret is committed                               | Gitleaks reads the whole history. The pipeline has no stored secrets to leak: it deploys and signs with short-lived identity tokens                                         |
-| A hijacked action or scanner                        | Actions are pinned to a commit and scanner images to a digest. Scanners run with no network and a read-only copy of the code                                                |
-| A hijacked npm package                              | Install scripts are off, npm's signatures are checked, and new releases wait a week. The build job installs no packages, and jobs that do can't sign or deploy              |
-| The copy of three.js in `vendor/` is altered        | A test compares it with the published package, byte for byte                                                                                                                |
-| A pull request abuses the workflow                  | Jobs start with no permissions and add only what they need. Zizmor and actionlint check the workflow itself, and pull requests never reach the jobs that can sign or deploy |
-| The files are swapped between test and deploy       | They're built once and passed along. The deploy job refuses them unless this workflow signed them, on `main`, for this commit                                               |
-| The live site is changed some other way             | After each deploy, and weekly, every live file is downloaded and compared with the signed manifest                                                                          |
-| A job is skipped or removed without anyone noticing | `Gate` fails if any check is skipped that shouldn't be, and it's the one check that `main` requires                                                                         |
+| What could go wrong                                 | What stops it                                                                                                                                                                                |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A change makes the math wrong                       | Unit tests cover every line of `src/engine/`, and a second model written separately in Python has to agree on 180 plans                                                                      |
+| A page starts sending data somewhere                | Browser tests fail on any request that isn't to the site itself or Google Fonts                                                                                                              |
+| Insecure code                                       | CodeQL, with its extended security rules, on the JavaScript, the Python and the workflows                                                                                                    |
+| A secret is committed                               | Gitleaks reads the whole history. The pipeline has no stored secrets to leak: it deploys and signs with short-lived identity tokens                                                          |
+| A hijacked action or scanner                        | Actions are pinned to a commit and scanner images to a digest. Scanners run with no network and a read-only copy of the code                                                                 |
+| A hijacked npm package                              | Install scripts are off, npm's signatures are checked, known holes block the change, and new releases wait a week. The build job installs no packages, and jobs that do can't sign or deploy |
+| The copy of three.js in `vendor/` is altered        | A test compares it with the published package, byte for byte                                                                                                                                 |
+| A pull request abuses the workflow                  | Jobs start with no permissions and add only what they need. Zizmor and actionlint check the workflow itself, and pull requests never reach the jobs that can sign or deploy                  |
+| The files are swapped between test and deploy       | They're built once and passed along. The deploy job refuses them unless this workflow signed them, on `main`, for this commit                                                                |
+| The live site is changed some other way             | After each deploy, and weekly, every live file is downloaded and compared with the signed manifest                                                                                           |
+| A job is skipped or removed without anyone noticing | `Gate` fails if any check is skipped that shouldn't be, and it's the one check that `main` requires                                                                                          |
 
 ## What gets signed
 
@@ -50,6 +50,7 @@ These live in GitHub, not in the code:
 
 - **Pages** deploys from GitHub Actions. If it's set to deploy from a branch, the pipeline runs its checks and skips the deploy.
 - **The rules for `main`** match [`rulesets/main.json`](../.github/rulesets/main.json): changes come by pull request, `Gate` and CodeQL have to pass, and nobody can force-push. Import the file under Settings > Rules > Rulesets.
+- **Dependabot alerts** and **private vulnerability reporting** are on, under Settings > Advanced Security. Dependabot's security fixes need the first, and the link in [SECURITY.md](../SECURITY.md) needs the second.
 
 ## What it doesn't do
 
