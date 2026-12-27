@@ -62,7 +62,7 @@ vec4 clip(vec2 p,float z){p+=uShake;return vec4(p.x/uScreen.x*2.-1.,1.-p.y/uScre
 const TAKE_FILM = `
 struct Shot{vec3 color;float solid,front;};
 /** 1 inside the film, and less near an edge that's on the screen. */
-vec2 inFrom(vec2 edge,vec2 past){return mix(smoothstep(0.,.16,edge),vec2(1.),smoothstep(-.001,.03,past));}
+vec2 inFrom(vec2 edge,vec2 past){return mix(smoothstep(0.,.16,edge),vec2(1.),smoothstep(0.,.008,past));}
 Shot takeFilm(vec2 p){
   vec2 at=(p-uFilm.xy)/uFilm.z+.5;
   vec2 edge=min(at,1.-at);
