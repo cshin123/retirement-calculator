@@ -166,7 +166,7 @@ void main(){
   float over_=(1.-behind_)*ease(.015,.05,vPull);
   float hidden=max(shot.front*(1.-over_*(1.-ease(.72,.85,vPull))),shot.solid*(1.-over_));
   vec3 behind=over(c,shot);
-  vec3 ahead=1.-(1.-c)*(1.-shot.color*(1.-shot.solid)*.7);
+  vec3 ahead=1.-(1.-c)*(1.-shot.color*(1.-shot.solid)*(1.-over_));
   color=vec4(mix(ahead,behind,hidden),1.);
 }`;
 
