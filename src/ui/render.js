@@ -93,7 +93,7 @@ export function renderSteps(/** @type {Analysis} */ analysis, steps) {
           : '';
         const button =
           step.change || step.housePlan
-            ? `<button class="button" data-step="${index}" aria-label="Try: ${step.title}">Try it</button>`
+            ? `<button class="button" data-step="${index}" aria-label="Try it: ${step.title}">Try it</button>`
             : '';
         return `<div class="step"><b>${step.title}</b><p>${step.detail}</p>${bar}${button}</div>`;
       })

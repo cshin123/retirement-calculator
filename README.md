@@ -1,5 +1,7 @@
 # Retirement calculator
 
+[![Pipeline](https://github.com/cshin123/retirement-calculator/actions/workflows/pipeline.yml/badge.svg?branch=main)](https://github.com/cshin123/retirement-calculator/actions/workflows/pipeline.yml)
+
 How soon can you retire, and will the money last? This calculator for U.S. households answers with an age, then shows what would move it.
 
 **Try it:** https://cshin123.github.io/retirement-calculator/, or [see it in 3D](https://cshin123.github.io/retirement-calculator/3d/)
@@ -65,12 +67,24 @@ You need Node 22 or later, and Python 3 for the reference check.
 npm install
 npm run check            # lint, formatting and unit tests
 npm run test:reference   # compare with a second model, about 20 seconds
+npx playwright install chromium webkit   # once, for the next line
+npm run test:browser     # use the built site in real browsers
 ```
 
 - **Unit tests** check the tax, Social Security, mortgage, health and withdrawal rules against figures worked out by hand. They also check the suggestions, the wording, saving and undo, and that the 3D page gives the same answers and disclosure.
 - **The reference check** compares the results with a second version of the model, written separately in Python, on made-up households.
+- **The browser tests** use the calculator as a computer, an Android phone and an iPhone would, and open the island. They fail if a page logs an error, has a serious accessibility problem, or contacts anyone but Google Fonts.
 
-Both run on every push.
+## How changes reach the site
+
+Every pull request goes through the tests above, plus scans for leaked secrets, insecure code, risky dependencies and unsafe workflows. On `main`, the exact files that were tested are signed, deployed, then downloaded again from the live site and compared. [How the pipeline works](docs/pipeline.md) covers the design, what it protects against and what it doesn't.
+
+You can check the live site yourself with the [GitHub CLI](https://cli.github.com). The first line checks every file against the site's manifest, and the second checks that this repository's pipeline signed it:
+
+```sh
+node scripts/verify-live.js https://cshin123.github.io/retirement-calculator/ manifest.sha256
+gh attestation verify manifest.sha256 --repo cshin123/retirement-calculator
+```
 
 ## How the code is laid out
 
@@ -87,6 +101,8 @@ Both run on every push.
 | `art/island/`                                     | Scripts that make the clouds, far mountains, rock, foam, trees and houses                   |
 | `art/gate/`                                       | Python and Blender scripts that make the pictures and shapes in `assets/gate/`              |
 | `vendor/`                                         | three.js, unchanged                                                                         |
+| `scripts/`                                        | Building the site, and checking the live copy                                               |
+| `e2e/`                                            | Browser tests                                                                               |
 | `tests/`                                          | Unit tests, and the Python reference model in `support/`                                    |
 
 To move to a new tax year, update `constants.js`, the figures in the text and sources in `index.html`, the disclosure in `3d/index.html`, and the tables in the reference model.
