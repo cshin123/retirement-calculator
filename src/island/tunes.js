@@ -194,57 +194,14 @@ export const FANFARE = {
   beats: 12,
   /** Low notes held under the sea outside the gate. */
   drone: 'D2 A2 D3',
-  /** Strings that lead in, and then carry the last chord over into the tune. */
-  leadIn: [
-    [-6.2, 'D3 A3', 3.2],
-    [-3.4, 'A3 D4 E4', 2],
-    [-1.7, 'A3 C#4 E4 A4', 1.6],
-  ],
-  strings: [
-    [0, 'D3 A3 F#4', 3.6],
-    [4, 'A#2 F3 D4', 1.8],
-    [6, 'C3 G3 E4', 1.8],
-    [8, 'D3 A3 D4 F#4', 6],
-  ],
-  trumpets: [
-    [-0.75, 'A4', 0.25],
-    [-0.5, 'A4', 0.25],
-    [-0.25, 'A4', 0.25],
-    [0, 'F#4 A4 D5', 1.5],
-    [1.5, 'A4 D5', 0.25],
-    [1.75, 'A4 D5', 0.25],
-    [2, 'D5 F#5 A5', 2],
-    [4, 'D5 F5 A#5', 1.5],
-    [5.5, 'D5 F5 A5', 0.5],
-    [6, 'C5 E5 G5', 1.5],
-    [7.5, 'E5 G5', 0.25],
-    [7.75, 'E5 G5', 0.25],
-    [8, 'D5 F#5 A5', 2.6],
-  ],
-  horns: [
-    [0, 'D2 D3 A3 D4', 3.8],
-    [4, 'A#2 F3 A#3 D4', 1.9],
-    [6, 'C3 G3 C4 E4', 1.9],
-    [8, 'D2 D3 A3 D4 F#4', 3.2],
-  ],
-  drums: [
-    // A roll that starts from nothing.
-    ...Array.from({ length: 12 }, (_, i) => [i / 6 - 2, 0.03 + 0.02 * i]),
-    [0, 0.5],
-    [2, 0.3],
-    [4, 0.45],
-    [6, 0.4],
-    [7, 0.2],
-    [7.25, 0.24],
-    [7.5, 0.3],
-    [7.75, 0.36],
-    [8, 0.55],
-  ],
-  cymbals: [
-    [0, 0.13],
-    [4, 0.08],
-    [8, 0.17],
-  ],
+  /** Seconds into its recording that the first big chord comes. */
+  leadIn: 5.3,
+};
+
+/** The recording of the fanfare to play before a tune: the one in the same key. */
+export const fanfareBefore = (id) => {
+  const keyOf = (tune) => TUNES[tune]?.key ?? 0;
+  return Object.keys(TUNES).find((tune) => keyOf(tune) === keyOf(id));
 };
 
 /** A note's frequency, from a name such as C#4. */

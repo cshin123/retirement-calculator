@@ -1,9 +1,12 @@
 import { FANFARE, pitch, TUNES } from './tunes.js';
 
-// Every sound is made in the browser, so there's nothing to download. Making a note takes several
+// Everything but the fanfare is made in the browser, so there's little to download. Making a note takes several
 // sound generators, which is a lot for a phone that's also drawing the island, and the sound breaks
 // up when it falls behind. So each different note is recorded once, off to the side, and played
 // back from then on.
+
+/** How loud the recorded fanfare is beside the tunes. */
+const FANFARE_LEVEL = 0.9;
 
 /** `out` is a live or an offline audio context, so the same music can be heard or measured. */
 export function createMusic(out) {
@@ -111,8 +114,6 @@ export function createMusic(out) {
   /** Recorded notes, by what they sound like, or null while one waits to be recorded. */
   const recorded = new Map();
   const toRecord = [];
-  /** The recordings that only the fanfare uses. */
-  let fanfareOnly = [];
   let isRecording = false,
     isRehearsing = false;
 
@@ -224,16 +225,6 @@ export function createMusic(out) {
     ['triangle', 1, 0.35, 0.7],
   ];
 
-  const BRASS = [
-    ['sawtooth', 0.997, 0.4],
-    ['sawtooth', 1.003, 0.4],
-    ['triangle', 1, 0.3],
-  ];
-  const DRUM = [
-    ['sine', 1, 0.9, 0.35],
-    ['sine', 1.5, 0.3, 0.2],
-  ];
-
   // Plucked strings: a burst of noise going round a loop as long as one wave.
   const strings = new Map();
   function pluck(frequency, at, level, to) {
@@ -290,41 +281,6 @@ export function createMusic(out) {
     o.start(at);
     o.stop(at + 0.5);
     o.onended = () => g.disconnect();
-  }
-
-  /** A brass section on one note: it opens up bright, then mellows. */
-  function brass(frequency, at, length, level, to) {
-    const attack = 0.035,
-      release = Math.min(0.5, 0.12 + length * 0.2);
-    const key = `brass|${frequency.toFixed(2)}|${length.toFixed(3)}`;
-    sound(key, lengthOf(length, attack, release), at, level, to, (on, when, where) => {
-      const bell = on.createBiquadFilter();
-      bell.type = 'lowpass';
-      bell.Q.value = 0.8;
-      bell.frequency.setValueAtTime(frequency * 1.2, when);
-      bell.frequency.linearRampToValueAtTime(Math.min(7000, frequency * 6), when + 0.07);
-      bell.frequency.setTargetAtTime(Math.min(4500, frequency * 3.2), when + 0.09, 0.25);
-      bell.connect(where);
-      shapeNote(on, [frequency], when, length, bell, BRASS, attack, release);
-    });
-  }
-  function drum(at, level, to) {
-    note(pitch('D2'), at, 0.9, level, to, DRUM, 0.004, 0.4);
-    thump(at, level * 0.8, to);
-  }
-  /** Air rushing up to a crash, then ringing out. */
-  function cymbal(at, level, to) {
-    const s = out.createBufferSource(),
-      g = gain(0, to);
-    s.buffer = rain.buffer;
-    s.loop = true;
-    g.gain.setValueAtTime(0.0001, at - 0.55);
-    g.gain.exponentialRampToValueAtTime(level, at);
-    g.gain.setTargetAtTime(0, at + 0.02, 0.6);
-    s.connect(filter('highpass', 4200, g));
-    s.start(at - 0.55);
-    s.stop(at + 4);
-    s.onended = () => g.disconnect();
   }
 
   function playBar(t, number, at) {
@@ -445,22 +401,10 @@ export function createMusic(out) {
   }
   function stopFanfare(seconds) {
     if (!fanfare) return;
-    const hall = fanfare;
-    slide(hall.gain, 0, seconds);
-    setTimeout(() => hall.disconnect(), 8000);
+    const { level } = fanfare;
+    slide(level.gain, 0, seconds);
+    setTimeout(() => level.disconnect(), 8000);
     fanfare = null;
-  }
-  function playFanfareNotes(now, first, hall) {
-    const beat = 60 / FANFARE.bpm;
-    const play = (notes, playNote) => {
-      for (const [at, names, beats] of notes)
-        for (const name of names.split(' '))
-          playNote(inKey(name), Math.max(now, first + at * beat), beats * beat);
-    };
-    play(FANFARE.leadIn, (f, at, length) => note(f, at, length, 0.075, hall, PAD, length, 0.5));
-    play(FANFARE.strings, (f, at, length) => note(f, at, length, 0.07, hall, PAD, 0.3, 2.6));
-    play(FANFARE.trumpets, (f, at, length) => brass(f, at, length * 0.92, 0.17, hall));
-    play(FANFARE.horns, (f, at, length) => brass(f, at, length * 0.92, 0.12, hall));
   }
   /** Air that rises until the first big chord, then falls away. */
   function rushOfAir(at, peak, to) {
@@ -472,7 +416,7 @@ export function createMusic(out) {
     muffle.frequency.exponentialRampToValueAtTime(1100, peak);
     muffle.frequency.exponentialRampToValueAtTime(200, end);
     level.gain.setValueAtTime(0, at);
-    level.gain.linearRampToValueAtTime(0.5, peak);
+    level.gain.linearRampToValueAtTime(0.16, peak);
     level.gain.linearRampToValueAtTime(0, end);
     air.buffer = noise;
     air.loop = true;
@@ -506,21 +450,9 @@ export function createMusic(out) {
 
   return {
     schedule,
-    /** Records a tune's notes before they're needed, and the fanfare's if that's coming first. */
-    prepare(id, { withFanfare = false } = {}) {
-      const t = TUNES[id];
-      if (!t) return;
-      rehearse(t);
-      if (withFanfare) {
-        const now = tune,
-          shared = new Set(recorded.keys());
-        tune = t;
-        isRehearsing = true;
-        playFanfareNotes(0, 0, null);
-        isRehearsing = false;
-        tune = now;
-        fanfareOnly = [...recorded.keys()].filter((key) => !shared.has(key));
-      }
+    /** Records a tune's notes before they're needed. */
+    prepare(id) {
+      rehearse(TUNES[id]);
     },
     /** True once every note asked for so far has been recorded. */
     get isPrepared() {
@@ -531,6 +463,7 @@ export function createMusic(out) {
     },
     play(id) {
       clearInterval(timer);
+      stopFanfare(0.3);
       stopBand();
       stopDrone();
       tune = TUNES[id] ?? null;
@@ -562,8 +495,8 @@ export function createMusic(out) {
       startDrone();
     },
     /**
-     * Strings, a drum roll and rushing air build up to a brass fanfare, and the tune comes in
-     * under its last chord.
+     * Rushing air builds up to the fanfare's first big chord, and the tune comes in under its last
+     * one. The orchestra itself is a recording, for `joinFanfare`.
      *
      * @param {number} leadIn Seconds until the first big chord.
      */
@@ -571,24 +504,33 @@ export function createMusic(out) {
       isAtGate = false;
       if (!tune) return;
       const now = out.currentTime + 0.05,
-        beat = 60 / FANFARE.bpm,
         first = out.currentTime + leadIn,
-        end = first + FANFARE.beats * beat;
-      const hall = bus(0.76, 0.7);
-      fanfare = hall;
-      playFanfareNotes(now, first, hall);
-      // It's only played once, and its recordings are large.
-      for (const key of fanfareOnly) recorded.delete(key);
-      fanfareOnly = [];
-      for (const [at, level] of FANFARE.drums)
-        if (first + at * beat > now) drum(first + at * beat, level * 0.6, hall);
-      for (const [at, level] of FANFARE.cymbals) cymbal(first + at * beat, level, hall);
-      rushOfAir(now, first, hall);
-      stopDrone(first);
-      seaLevel.gain.setTargetAtTime(tune.waves, first, 2.5);
+        end = first + (FANFARE.beats * 60) / FANFARE.bpm;
+      const level = gain(FANFARE_LEVEL, master);
+      fanfare = { level, first };
+      rushOfAir(now, first, level);
+      // The recording's low strings take over from the hum and the sea.
+      stopDrone(now + 0.5);
+      seaLevel.gain.setTargetAtTime(tune.waves, now + 0.3, 1);
       stopBand();
       startBand(end);
       easeBandIn(end);
+    },
+    /** Plays the recorded orchestra from wherever the fanfare has got to. */
+    joinFanfare(recording) {
+      if (!fanfare || fanfare.isJoined) return;
+      fanfare.isJoined = true;
+      const now = out.currentTime + 0.02,
+        start = fanfare.first - FANFARE.leadIn,
+        missed = Math.max(0, now - start);
+      if (missed > recording.duration - 1) return;
+      const orchestra = out.createBufferSource(),
+        level = gain(0, fanfare.level);
+      orchestra.buffer = recording;
+      orchestra.connect(level);
+      level.gain.setValueAtTime(0, now);
+      level.gain.linearRampToValueAtTime(1, now + Math.min(0.5, 0.05 + missed));
+      orchestra.start(Math.max(now, start), missed);
     },
     /** Cuts the fanfare short and goes straight to the tune. */
     stopFanfare() {
