@@ -7,6 +7,7 @@ import {
   isValid,
   parseNumber,
   showValue,
+  spendSliderMax,
   stepValue,
 } from '../src/fields.js';
 import { Store } from '../src/store.js';
@@ -34,6 +35,15 @@ describe('fields', () => {
     assert.equal(isValid(FIELDS.spend, NaN), false);
     assert.equal(isValid(FIELDS.status, 'x'), false);
     assert.equal(isValid(FIELDS.status, 'm'), true);
+  });
+
+  it('keep the end of the spending slider in place, however often it is reached', () => {
+    const end = spendSliderMax(3_500);
+    assert.equal(end, 15_000);
+    assert.equal(spendSliderMax(end), end);
+    const typed = spendSliderMax(17_320);
+    assert.equal(typed, 17_350);
+    assert.equal(spendSliderMax(typed), typed);
   });
 
   it('step up and down, stopping at the limits', () => {

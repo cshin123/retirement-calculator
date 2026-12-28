@@ -1,5 +1,5 @@
 import { measureRisks, saleSteps } from '../analysis.js';
-import { ASSUMPTIONS, EXAMPLE_IDS } from '../fields.js';
+import { ASSUMPTIONS, EXAMPLE_IDS, spendSliderMax } from '../fields.js';
 import { dollars, escapeHtml, roundForDisplay, shortDollars, yearCount } from '../format.js';
 import { findNotices } from '../notices.js';
 import {
@@ -66,7 +66,7 @@ export function renderAnswer(/** @type {Analysis} */ analysis, store) {
 
   const spend = byId('spend-slider');
   if (document.activeElement !== spend) {
-    spend.max = Math.max(8_000, Math.ceil((household.spend * 1.8) / 1_000) * 1_000);
+    spend.max = spendSliderMax(household.spend);
   }
   spend.value = household.spend;
   spend.setAttribute('aria-valuetext', dollars(household.spend));

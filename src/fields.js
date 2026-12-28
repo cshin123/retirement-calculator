@@ -257,6 +257,17 @@ export const GUESSES = {
   rent: (v) => (v.home ? Math.max(1_200, roundTo(50, v.home * 0.0042)) : 1_900),
 };
 
+/** The most the spending slider offers. Far beyond it, the need dwarfs the island and flattens it. */
+const MOST_ON_SPEND_SLIDER = 15_000;
+
+/**
+ * Where the spending slider ends. It's the same place for nearly everyone, so dragging to the end
+ * never makes room for more. Someone who typed a bigger amount gets a slider that ends there.
+ *
+ * @param {number} spend
+ */
+export const spendSliderMax = (spend) => Math.max(MOST_ON_SPEND_SLIDER, Math.ceil(spend / 50) * 50);
+
 /** Whether a value could have been typed into a box. */
 export function isValid(field, value) {
   if (field.kind === 'choice') return field.options.some(([option]) => option === value);

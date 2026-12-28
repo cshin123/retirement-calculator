@@ -15,6 +15,18 @@ test('answers with an age, and changes it with the numbers', async ({ page }) =>
   await expect(answer).not.toHaveText(before);
 });
 
+test('the spending slider ends in the same place every time', async ({ page }) => {
+  const slider = page.locator('#spend-slider');
+  await slider.press('End');
+  await expect(page.locator('#spend')).toHaveValue(/^15,?000$/);
+  // The slider only gets a new end once something else has focus and the page updates.
+  await page.locator('#age').fill('46');
+  await page.locator('#age').blur();
+  await expect(slider).toHaveAttribute('max', '15000');
+  await slider.press('End');
+  await expect(page.locator('#spend-slider-value')).toHaveText('$15,000');
+});
+
 test('keeps what was typed after a reload', async ({ page }) => {
   await page.locator('#spend').fill('4321');
   await page.locator('#spend').blur();

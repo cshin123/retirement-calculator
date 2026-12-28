@@ -1,5 +1,5 @@
 import { analyze, comparePlans, measureRisks, risksFor } from '../analysis.js';
-import { EXAMPLE_IDS, FIELDS } from '../fields.js';
+import { EXAMPLE_IDS, FIELDS, spendSliderMax } from '../fields.js';
 import { dollars, escapeHtml, roundForDisplay, shortDollars, yearCount } from '../format.js';
 import { findNotices } from '../notices.js';
 import { Store } from '../store.js';
@@ -175,7 +175,7 @@ function showSliders() {
   const spend = byId('spend-slider');
   // The range would slip out from under a thumb that's being dragged.
   if (document.activeElement !== spend) {
-    spend.max = Math.max(8_000, Math.ceil((household.spend * 1.8) / 1_000) * 1_000);
+    spend.max = spendSliderMax(household.spend);
   }
   spend.value = household.spend;
   spend.setAttribute('aria-valuetext', dollars(household.spend));
