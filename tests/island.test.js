@@ -20,7 +20,7 @@ import { track } from '../src/island/math.js';
 import { courseAt, sailBoat } from '../src/island/sail.js';
 import { blankSky, SKIES } from '../src/island/skies.js';
 import { loadTune, RECORDINGS, saveTune } from '../src/island/player.js';
-import { FANFARE, pitch, TUNES } from '../src/island/tunes.js';
+import { FANFARE, fanfareBefore, pitch, TUNES } from '../src/island/tunes.js';
 import { tourLines } from '../src/island/tour.js';
 import { walkInWords } from '../src/island/walk.js';
 import { waysToAdjust } from '../src/suggestions.js';
@@ -374,6 +374,17 @@ describe('the narrator', () => {
       // The recordings are 64 kilobits a second.
       const { size } = statSync(new URL(`../assets/${id}.mp3`, import.meta.url));
       assert.ok(size / 8_000 + 0.25 < seconds, id);
+    }
+  });
+
+  it('has a fanfare in the key of every tune, which strikes as the gate is passed', () => {
+    assert.equal(FANFARE.leadIn, ARRIVAL.fanfare);
+    for (const [id, { key = 0 }] of Object.entries(TUNES)) {
+      const file = fanfareBefore(id);
+      assert.equal(TUNES[file].key ?? 0, key, id);
+      // The recordings are 160 kilobits a second, and have to last until the tune has taken over.
+      const { size } = statSync(new URL(`../assets/fanfare/${file}.mp3`, import.meta.url));
+      assert.ok(size / 20_000 > FANFARE.leadIn + (FANFARE.beats * 60) / FANFARE.bpm, id);
     }
   });
 

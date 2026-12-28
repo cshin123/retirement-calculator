@@ -1,7 +1,7 @@
 import { byId } from '../ui/dom.js';
 import { createMusic } from './music.js';
 import { pickHtml, tappedValue } from './pick.js';
-import { TUNES } from './tunes.js';
+import { fanfareBefore, TUNES } from './tunes.js';
 
 /** Long enough for the last notes to fade. */
 const FADE_MS = 2_500;
@@ -49,7 +49,7 @@ export function saveTune(storage, id) {
 
 /**
  * The music button and its list. Music starts by itself unless it was turned off before. The
- * sound is worked out on the device, so there's nothing to download.
+ * tunes are worked out on the device, so only the fanfare and the narrator are downloaded.
  *
  * @param {Storage|undefined} storage
  * @returns {{setStorm: (isOn: boolean) => void, needsTap: () => Promise<boolean>, say: (id: string) => void, stopTalking: () => void, waitAtGate: () => void, playFanfare: (leadIn: number) => void, stopFanfare: () => void}}
@@ -64,6 +64,8 @@ export function createPlayer(storage) {
   /** True once something has played, so the browser has allowed sound. */
   let hasBegun = false;
   const recordings = new Map();
+  /** The downloads that have begun, by what they're of. */
+  const loading = new Map();
   /** When the fanfare's first big chord is due, on the page's clock. */
   let fanfareDue = 0;
   if (!Sound)
@@ -111,6 +113,14 @@ export function createPlayer(storage) {
     if (!music) return;
     const delay = speaker.outputLatency || speaker.baseLatency || 0;
     music.playFanfare(Math.max(Math.min(leadIn, 0.6), leadIn - delay));
+    const id = music.playing;
+    if (!id) return;
+    const file = fanfareBefore(id);
+    // It plays from wherever the fanfare has got to if it takes a while to load.
+    loadRecording(`fanfare/${file}`).then(() => {
+      const recording = recordings.get(`fanfare/${file}`);
+      if (recording && fanfareDue && music.playing === id) music.joinFanfare(recording);
+    });
   }
 
   function play(id) {
@@ -159,8 +169,15 @@ export function createPlayer(storage) {
     allow();
   }
 
-  /** Loads one of the narrator's lines. Without it, the words on the screen still say it. */
-  async function loadRecording(id) {
+  /**
+   * Loads one of the narrator's lines or a fanfare, once. Without them, the words on the screen
+   * and the tune still play their part.
+   */
+  function loadRecording(id) {
+    if (!loading.has(id)) loading.set(id, fetchRecording(id));
+    return loading.get(id);
+  }
+  async function fetchRecording(id) {
     try {
       const response = await fetch(new URL(`../../assets/${id}.mp3`, import.meta.url));
       if (!response.ok) return;
@@ -175,7 +192,7 @@ export function createPlayer(storage) {
   const firstTune = loadTune(storage);
   if (firstTune) {
     playWhenAllowed(firstTune);
-    RECORDINGS.forEach(loadRecording);
+    RECORDINGS.forEach((id) => loadRecording(id));
   }
   button.addEventListener('click', () => dialog.showModal());
   dialog.addEventListener('click', ({ target }) => {
@@ -213,7 +230,8 @@ export function createPlayer(storage) {
     },
     /** Keeps the tune for later, so only the sea is heard. */
     waitAtGate() {
-      music?.prepare(music.playing || firstTune, { withFanfare: true });
+      const next = music?.playing || firstTune;
+      if (music && next) loadRecording(`fanfare/${fanfareBefore(next)}`);
       music?.waitAtGate();
     },
     /** Builds up to the first big chord over `leadIn` seconds. The tune follows it. */

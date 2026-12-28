@@ -59,6 +59,14 @@ python art/gate/export.py /tmp/gate assets/gate
 
 Visitors see the gate as a film, up to the light behind the doors, where the island takes over. It's the same for everyone and looks better than a phone could draw it. Film it again after changing the gate, which takes about an hour and needs Playwright and ffmpeg: `node art/gate/film.cjs`. Where a film can't play, the page draws the gate itself.
 
+The fanfare is played by recorded instruments from the free [MuseScore General](https://musescore.org/en/handbook/3/soundfonts-and-sfz-files) sound library, by S. Christian Collins, Frank Wen and others, under the MIT license. The score is written out in `art/fanfare/fanfare.py`, which seats the players in a concert hall and makes one recording for each key the tunes are in. It takes half a minute:
+
+```bash
+apt install fluidsynth musescore-general-soundfont-lossless ffmpeg
+pip install numpy scipy
+python art/fanfare/fanfare.py assets/fanfare
+```
+
 The treasure chest on the main page is modeled and filmed in Blender by the scripts in `art/chest/`. The film keeps how solid the chest is beside its color, so the page can be bent around it as it plays. That part is drawn in `src/ui/warp.js`. To change the chest, with ffmpeg installed:
 
 ```sh
@@ -113,6 +121,7 @@ node scripts/verify-live.js https://cshin123.github.io/retirement-calculator/ ma
 | `art/island/`                                     | Scripts that make the clouds, far mountains, rock, foam, trees and houses                   |
 | `art/gate/`                                       | Python and Blender scripts that make the pictures and shapes in `assets/gate/`              |
 | `art/chest/`                                      | Blender scripts that make the treasure chest and the film of it opening                     |
+| `art/fanfare/`                                    | The fanfare's score, and a script that plays it with an orchestra                           |
 | `vendor/`                                         | three.js, unchanged                                                                         |
 | `scripts/`                                        | Building the site, and checking the live copy                                               |
 | `e2e/`                                            | Browser tests                                                                               |
