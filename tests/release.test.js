@@ -67,6 +67,18 @@ describe('the built site', () => {
     }
   });
 
+  it('lists its third-party code in a form that can be signed', async () => {
+    const sbom = JSON.parse(await readFile(join(site, 'sbom.cdx.json'), 'utf8'));
+    // Signing refuses a list without these three.
+    assert.equal(sbom.bomFormat, 'CycloneDX');
+    assert.equal(sbom.specVersion, '1.6');
+    assert.match(
+      sbom.serialNumber,
+      /^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    assert.equal(sbom.components[0].name, 'three');
+  });
+
   it('gives the same manifest every time', async () => {
     const again = join(folder, 'again');
     execFileSync(process.execPath, [script('build-site.js'), again]);

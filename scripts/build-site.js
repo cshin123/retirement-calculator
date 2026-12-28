@@ -26,7 +26,14 @@ const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8'
 const hash = (data, kind) => createHash(kind).update(data);
 const asJson = (value) => `${JSON.stringify(value, null, 2)}\n`;
 
-async function softwareInSite() {
+/** An id in the usual UUID form. It comes from the commit, so a rebuild gives the same one. */
+function idFor(commit) {
+  const hex = hash(commit, 'sha256').digest('hex');
+  const parts = [hex.slice(0, 8), hex.slice(8, 12), `8${hex.slice(13, 16)}`];
+  return [...parts, `a${hex.slice(17, 20)}`, hex.slice(20, 32)].join('-');
+}
+
+async function softwareInSite(commit) {
   const lock = JSON.parse(await readFile(join(root, 'package-lock.json'), 'utf8'));
   const { version, license } = lock.packages['node_modules/three'];
   // The folder is named after the version, so this fails if the two ever disagree.
@@ -35,6 +42,7 @@ async function softwareInSite() {
   return {
     bomFormat: 'CycloneDX',
     specVersion: '1.6',
+    serialNumber: `urn:uuid:${idFor(commit)}`,
     version: 1,
     metadata: {
       component: { type: 'application', name: lock.name, version: lock.version },
@@ -82,8 +90,9 @@ for (const file of tracked) {
   await mkdir(dirname(target), { recursive: true });
   await cp(join(root, file), target, { verbatimSymlinks: true });
 }
-await writeFile(join(site, 'release.json'), asJson({ commit: git('rev-parse', 'HEAD') }));
-await writeFile(join(site, 'sbom.cdx.json'), asJson(await softwareInSite()));
+const commit = git('rev-parse', 'HEAD');
+await writeFile(join(site, 'release.json'), asJson({ commit }));
+await writeFile(join(site, 'sbom.cdx.json'), asJson(await softwareInSite(commit)));
 
 const files = await filesIn(site);
 const lines = await Promise.all(
