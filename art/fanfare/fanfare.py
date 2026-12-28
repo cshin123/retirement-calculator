@@ -1,14 +1,18 @@
 """Plays the fanfare for the island's gate with an orchestra of recorded instruments, in a concert hall.
 
-    python art/fanfare/fanfare.py assets/fanfare
+    python art/fanfare/fanfare.py assets/fanfare /path/to/TinySOL
 
-It needs numpy, scipy, ffmpeg, fluidsynth and the MuseScore General sound library, which is free to use
-(MIT). On Debian and Ubuntu: apt install fluidsynth musescore-general-soundfont-lossless
+The brass is TinySOL: real players at Ircam, one recording for each note and loudness (CC BY 4.0,
+https://doi.org/10.5281/zenodo.3685367). Unpack its TinySOL.tar.gz and give the folder that has Brass in it.
+The rest is the MuseScore General sound library (MIT). On Debian and Ubuntu:
+apt install fluidsynth musescore-general-soundfont-lossless. It also needs numpy, scipy and ffmpeg.
 
 There's one recording for each key that the island's tunes are in, since the tune follows the fanfare
 straight on. The first big chord comes LEAD seconds in, which has to match FANFARE in src/island/tunes.js.
 """
 
+import functools
+import glob
 import os
 import random
 import struct
@@ -25,12 +29,14 @@ from scipy.signal import butter, fftconvolve, sosfilt
 LIBRARY = "/usr/share/sounds/sf2/MuseScore_General_Full.sf2"
 warnings.filterwarnings("ignore", category=wavfile.WavFileWarning)  # Fluidsynth adds a note about itself.
 
+TINYSOL = sys.argv[2] if len(sys.argv) > 2 else "TinySOL"
 RATE = 44_100
 BPM = 72
 LEAD = 5.3
 #: Seconds it takes the recorded notes to speak.
 EARLY = 0.03
 SECONDS = 20.5
+CREDIT = "Brass: TinySOL by Cella, Ghisi, Lostanlen, Levy, Fineberg and Maresz, CC BY 4.0, edited"
 #: Half steps from D, for each tune.
 KEYS = {"sunset": 0, "morning": -2, "night": 3}
 
@@ -157,7 +163,7 @@ SHAPES = {
 }
 
 LOUD = 2  # Turns the loudness and the color of a held note together.
-BRASS, STRINGS = 17, {"violins": 21, "seconds": 26, "violas": 31, "cellos": 41, "basses": 51}
+WOODWINDS, STRINGS = 17, {"violins": 21, "seconds": 26, "violas": 31, "cellos": 41, "basses": 51}
 
 
 def smooth(a, b, x):
@@ -172,17 +178,13 @@ def pitch(name):
 class Player:
     """One player, or a desk of them, with a seat in the hall and habits of their own."""
 
-    def __init__(self, name, bank, program, pan, level, far, late=0.0, tune=0.0, sway=0.0, bright=0, is_drums=False, seed=0):
+    def __init__(self, name, bank, program, pan, level, far, late=0.0, tune=0.0, is_drums=False, seed=0):
         self.name, self.bank, self.program = name, bank, program
         self.pan, self.level, self.far = pan, level, far
         self.late, self.tune, self.is_drums = late, tune, is_drums
-        #: How far the pitch sways on a long note, in cents, and above what pitch a player gets brighter by
-        #: blowing harder, in hertz.
-        self.sway, self.bright = sway, bright
         self.pick = random.Random(f"{name}{seed}")
         self.events = []
-        self.strength = [(0, 0.5)]
-        self.phase, self.pace = self.pick.uniform(0, 6), self.pick.uniform(4.8, 5.7)
+        self.phase = self.pick.uniform(0, 6)
 
     def at(self, beat):
         return LEAD - EARLY + beat * 60 / BPM + self.late
@@ -210,13 +212,11 @@ class Player:
                 t = step * length / steps
                 strong = hard * SHAPES[shape](t, length)
                 self.add(start + t - 0.004, 0xB0, LOUD, max(1, min(127, round(127 * strong))))
-                self.strength.append((start + t, strong))
                 self.lean(start + t, t)
 
     def lean(self, seconds, t):
-        """Nobody holds a note still: it starts a little low, settles, then sways, and wanders all along."""
+        """Nobody holds a note still: it starts a little low, settles, and wanders all along."""
         cents = self.tune - 14 * np.exp(-t / 0.035) + 2.5 * np.sin(1.9 * seconds + self.phase)
-        cents += self.sway * smooth(0.3, 0.9, t) * np.sin(2 * np.pi * self.pace * seconds + self.phase)
         bend = round(8192 + cents / 200 * 8192)
         self.add(seconds - 0.003, 0xE0, bend & 127, bend >> 7)
 
@@ -244,6 +244,69 @@ class Player:
         return b"MThd" + struct.pack(">IHHH", 6, 0, 1, 500) + b"MTrk" + struct.pack(">I", len(track)) + track
 
 
+class Brass:
+    """A brass player whose every note is a recording of that very note, from its first breath to its end."""
+
+    def __init__(self, name, folder, pan, level, far, late=0.0, tune=0.0, bright=1000, other=0, seed=0):
+        self.name, self.folder, self.pan, self.level, self.far = name, folder, pan, level, far
+        self.late, self.tune, self.bright = late, tune, bright
+        #: Half steps to the note whose recording is used, so two players in unison don't share one.
+        self.other = other
+        self.pick = random.Random(f"{name}{seed}")
+        self.notes = []
+
+    def hold(self, notes, key, voices=None):
+        for beat, names, beats, hard, shape in notes:
+            names = names.split()[::-1]
+            mine = names if voices is None else [names[min(voice, len(names) - 1)] for voice in voices]
+            start = LEAD + beat * 60 / BPM + self.late + self.pick.gauss(0, 0.006)
+            length = beats * 60 / BPM + self.pick.gauss(0, 0.012)
+            for name in dict.fromkeys(mine):
+                self.notes.append((start, pitch(name) + key, length, hard * self.pick.uniform(0.95, 1.02), shape))
+
+    def play(self):
+        out = np.zeros(int(SECONDS * RATE))
+        for start, note, length, hard, shape in self.notes:
+            takes = recordings(self.folder)["ff" if hard > 0.7 else "mf"]
+            nearest = min(takes, key=lambda n: (abs(n - note - self.other), n))
+            sound, onset = take(takes[nearest])
+            # Moves the recording to the note by playing it a little faster or slower.
+            speed = 2 ** ((note - nearest + (self.tune + self.pick.gauss(0, 2)) / 100) / 12)
+            before, after = 0.09, 0.06 if shape == "short" else 0.11
+            t = np.arange(int((before + length + after) * RATE)) / RATE - before
+            sound = np.interp(onset + t * speed * RATE, np.arange(len(sound)), sound, 0, 0)
+            strong = np.array([SHAPES[shape](min(length, max(0, x)), length) for x in t[::441]]) * hard
+            strong = np.interp(t, t[::441], strong)
+            low = sosfilt(butter(1, self.bright, "low", fs=RATE, output="sos"), sound)
+            sound = (low + (sound - low) * (0.45 + 0.6 * strong)) * strong**1.4
+            sound *= np.clip((length + after - t) / after, 0, 1) ** 1.6
+            first = int((start - before) * RATE)
+            out[first : first + len(sound)] += sound[: len(out) - first]
+        return out
+
+
+@functools.cache
+def recordings(folder):
+    """Where each note's recording is, by how loud it is and its pitch."""
+    found = {"mf": {}, "ff": {}}
+    for path in sorted(glob.glob(os.path.join(TINYSOL, "Brass", folder, "ordinario", "*.wav"))):
+        _, _, name, loud, *_ = os.path.basename(path).split("-")
+        if loud in found:
+            found[loud].setdefault(pitch(name), path)
+    assert found["ff"], f"No {folder} recordings in {TINYSOL}"
+    return found
+
+
+@functools.cache
+def take(path):
+    """A recording at a common loudness, and where in it the note begins to speak."""
+    _, sound = wavfile.read(path)
+    sound = sosfilt(butter(2, 45, "high", fs=RATE, output="sos"), sound / 32768)
+    level = np.sqrt(np.convolve(sound**2, np.ones(441) / 441, "same"))
+    steady = np.percentile(level[: 3 * RATE], 75)
+    return sound / steady * 0.1, int(np.argmax(level > steady * 0.45))
+
+
 def length_of(value):
     out = [value & 127]
     while value := value >> 7:
@@ -260,15 +323,23 @@ def orchestra(key):
 
     # Brass at the back. Each player of a section has one note of the chord, and is never quite with the
     # others, which is most of what makes a section sound like people.
-    for i, (pan, late, tune) in enumerate([(0.18, 0, 1), (0.27, 0.011, -5), (0.36, 0.017, 4), (0.22, 0.008, 6)]):
-        seat("trumpet", BRASS, 56, pan, 0.82, 0.45, late, tune, sway=7, bright=1500).hold(TRUMPETS, key, [i % 3])
-    for i, (pan, late, tune) in enumerate([(-0.5, 0.004, -3), (-0.42, 0.014, 5), (-0.34, 0.02, -6), (-0.46, 0.01, 7)]):
-        horn = seat("horn", BRASS, 60, pan, 0.7, 0.72, late, tune, sway=2, bright=800)
-        horn.hold(HORN_CALL if i in (0, 1) else HORN_CALL[-1:], key)
+    def blow(*args, **rest):
+        players.append(Brass(*args, seed=len(players), **rest))
+        return players[-1]
+
+    for i in range(6):
+        late, tune = [(0, 0), (0.009, -3), (0.013, 3), (0.017, 5), (0.006, -5), (0.02, 2)][i]
+        loud = 0.7 if i < 3 else 0.42
+        trumpet = blow("trumpet", "Trumpet_C", 0.12 + 0.06 * i, loud, 0.42, late, tune, 1800, [0, 0, 0, -1, 1, -1][i])
+        trumpet.hold(TRUMPETS, key, [i % 3])
+    for i in range(6):
+        late, tune = [(0.004, -2), (0.014, 4), (0.02, -4), (0.01, 5), (0.022, -6), (0.008, 3)][i]
+        horn = blow("horn", "Horn", -0.55 + 0.06 * i, 0.36, 0.7, late, tune, 900, [0, 0, 0, -1, 1, -1][i])
+        horn.hold(HORN_CALL if i in (0, 3) else HORN_CALL[-1:], key, [0])
         horn.hold(HORNS, key, [i % 3])
-    for i, (pan, late, tune) in enumerate([(0.42, 0.006, -4), (0.5, 0.015, 3), (0.58, 0.02, 6)]):
-        seat("trombone", BRASS, 57, pan, 0.42, 0.55, late, tune, sway=2, bright=900).hold(TROMBONES, key, [i])
-    seat("tuba", BRASS, 58, 0.6, 0.5, 0.55, 0.01, bright=500).hold(TUBA, key)
+    for i, (late, tune) in enumerate([(0.006, -3), (0.015, 2), (0.02, 4)]):
+        blow("trombone", "Trombone", 0.42 + 0.08 * i, 0.42, 0.52, late, tune, 1000).hold(TROMBONES, key, [i])
+    blow("tuba", "Bass_Tuba", 0.6, 0.85, 0.55, 0.01, 0, 600).hold(TUBA, key)
 
     # Strings in front.
     seat("violins", STRINGS["violins"], 48, -0.55, 1.05, 0.4).hold(VIOLINS, key)
@@ -282,9 +353,9 @@ def orchestra(key):
     seat("basses", STRINGS["basses"], 48, 0.55, 1.0, 0.4).hold(BASSES, key)
 
     # Woodwinds double the runs.
-    seat("flute", BRASS, 73, -0.1, 0.9, 0.55, 0.004).run(RUNS, key)
-    seat("piccolo", BRASS, 72, -0.05, 0.4, 0.55, 0.008).run(RUNS[1:], key, 12)
-    seat("clarinet", BRASS, 71, 0.08, 0.7, 0.55, 0.006, 3).run(RUNS, key)
+    seat("flute", WOODWINDS, 73, -0.1, 0.9, 0.55, 0.004).run(RUNS, key)
+    seat("piccolo", WOODWINDS, 72, -0.05, 0.4, 0.55, 0.008).run(RUNS[1:], key, 12)
+    seat("clarinet", WOODWINDS, 71, 0.08, 0.7, 0.55, 0.006, 3).run(RUNS, key)
 
     harp = seat("harp", 0, 46, -0.7, 0.6, 0.5)
     scale = [n for n in range(50, 91) if (n - 2) % 12 in (0, 2, 4, 5, 7, 9, 11)]
@@ -345,6 +416,9 @@ def hall(seconds=3.2):
 
 def play(job):
     folder, i, player = job
+    if isinstance(player, Brass):
+        sound = player.play()
+        return player.name, seated(np.stack([sound, sound], 1), player)
     score, sound = (os.path.join(folder, f"{i}.{kind}") for kind in ("mid", "wav"))
     with open(score, "wb") as file:
         file.write(player.file())
@@ -356,20 +430,20 @@ def play(job):
     dry = dry[: len(out)]
     out[: len(dry)] = dry
     t = np.arange(len(out)) / RATE
-    if player.bright:
-        low = sosfilt(butter(1, player.bright, "low", fs=RATE, output="sos"), out, axis=0)
-        when, strong = np.array(sorted(player.strength)).T
-        out = low + (out - low) * (0.25 + 1.3 * np.interp(t, when, strong) ** 2)[:, None]
     if player.name == "crash":
         # The library's cymbals are damped early, so let them ring.
         since = np.min([np.where(t >= player.at(beat), t - player.at(beat), 9) for beat, _ in CRASHES], 0)
         out *= 10 ** (np.minimum(since, 2.2) * 12 / 20 * (since < 9))[:, None]
-    # A seat: quieter on the far side, and a little later there.
-    middle, side = out.mean(1), (out[:, 0] - out[:, 1]) * 0.35
+    return player.name, seated(out, player)
+
+
+def seated(sound, player):
+    """Puts a player in their seat: quieter on the far side, and a little later there."""
+    middle, side = sound.mean(1), (sound[:, 0] - sound[:, 1]) * 0.35
     angle = (player.pan + 1) * np.pi / 4
     behind = int(abs(player.pan) * 0.0005 * RATE)
     left, right = (np.roll(middle, behind if is_far else 0) for is_far in (player.pan > 0, player.pan < 0))
-    return player.name, np.stack([(left + side) * np.cos(angle), (right - side) * np.sin(angle)], 1) * player.level * 1.41
+    return np.stack([(left + side) * np.cos(angle), (right - side) * np.sin(angle)], 1) * player.level * 1.41
 
 
 def shelf(x, frequency, gain, kind):
@@ -419,7 +493,7 @@ def master(mix):
 def save(sound, path):
     subprocess.run(
         ["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "2", "-i", "-", "-c:a", "libmp3lame", "-b:a", "160k",
-         "-map_metadata", "-1", path], input=sound.astype(np.float32).tobytes(), check=True)  # fmt: skip
+         "-map_metadata", "-1", "-metadata", f"comment={CREDIT}", path], input=sound.astype(np.float32).tobytes(), check=True)  # fmt: skip
 
 
 def main():
